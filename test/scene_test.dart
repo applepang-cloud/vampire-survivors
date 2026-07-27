@@ -14,7 +14,14 @@ void main() {
   testWithGame<ZombieGame>('render a scene to PNG', ZombieGame.new,
       (game) async {
     await game.ready();
-    for (final name in ['start', 'hud', 'levelup', 'gameover', 'victory']) {
+    for (final name in [
+      'start',
+      'hud',
+      'levelup',
+      'chest',
+      'gameover',
+      'victory'
+    ]) {
       game.overlays.addEntry(name, (context, g) => const SizedBox());
     }
     game.startGame();

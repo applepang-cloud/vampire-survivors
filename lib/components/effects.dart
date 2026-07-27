@@ -35,17 +35,24 @@ class DeathBurst extends PositionComponent {
 }
 
 /// Rising, fading damage number above a monster.
+/// 치명타는 노란색 + 큰 글씨 (VS 규칙).
 class FloatingText extends PositionComponent {
   FloatingText({
     required Vector2 position,
     required this.text,
     this.color = const Color(0xFFFFFFFF),
     this.fontSize = 14,
-  }) : super(position: position, priority: 20);
+    bool crit = false,
+  }) : super(position: position, priority: 20) {
+    if (crit) {
+      color = const Color(0xFFFFD54F);
+      fontSize = 21;
+    }
+  }
 
   final String text;
-  final Color color;
-  final double fontSize;
+  Color color;
+  double fontSize;
   double _t = 0;
   static const double _life = 0.55;
 

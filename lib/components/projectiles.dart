@@ -6,48 +6,58 @@ import 'package:flutter/material.dart';
 
 import '../zombie_game.dart';
 import '../pixel_art.dart';
+import 'hit.dart';
 import 'monster.dart';
 import 'player.dart';
 
 bool offscreen(Vector2 p, ZombieGame game, [double m = 80]) =>
     p.x < -m || p.y < -m || p.x > game.size.x + m || p.y > game.size.y + m;
 
-/// MagicWand bolt — flies straight toward where the target was, single hit.
+/// 마법봉 탄환 — 최근접 조준 dynamic. 관통은 진화(천 개의 칼날)에서.
 class MagicBolt extends PositionComponent
     with HasGameReference<ZombieGame>, CollisionCallbacks {
   MagicBolt({
     required Vector2 position,
     required this.direction,
-    required this.damage,
-  }) : super(
+    required this.spec,
+    this.speed = 420,
+    double scale = 1,
+  })  : _scale = scale,
+        super(
             position: position,
-            size: Vector2.all(12),
+            size: Vector2.all(12 * scale),
             anchor: Anchor.center,
             priority: 8) {
     angle = atan2(direction.y, direction.x) + pi / 2;
   }
 
   final Vector2 direction;
-  final double damage;
-  static const double speed = 420;
+  final HitSpec spec;
+  final double speed;
+  final double _scale;
+  final _hit = <Monster>{};
+  double _life = 1.5;
 
   @override
   Future<void> onLoad() async {
-    add(CircleHitbox(radius: 5, anchor: Anchor.center, position: size / 2));
+    _life = 1.5 * game.stats.duration;
+    add(CircleHitbox(
+        radius: 5 * _scale, anchor: Anchor.center, position: size / 2));
   }
 
   @override
   void update(double dt) {
     super.update(dt);
     position += direction * speed * dt;
-    if (offscreen(position, game)) removeFromParent();
+    _life -= dt;
+    if (_life <= 0 || offscreen(position, game)) removeFromParent();
   }
 
   @override
   void render(Canvas canvas) {
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
-    boltSprite.render(canvas, 3);
+    boltSprite.render(canvas, 3 * _scale);
     canvas.restore();
   }
 
@@ -55,45 +65,52 @@ class MagicBolt extends PositionComponent
   void onCollisionStart(
       Set<Vector2> intersectionPoints, PositionComponent other) {
     super.onCollisionStart(intersectionPoints, other);
-    if (other is Monster) {
-      other.takeDamage(damage, knockFrom: position);
-      removeFromParent();
+    if (other is Monster && !_hit.contains(other)) {
+      _hit.add(other);
+      applyHit(game, other, spec, position);
+      if (!spec.pierce) removeFromParent();
     }
   }
 }
 
-/// FireWand fireball — larger, pierces a few enemies.
+/// 화염봉 화염구 — 무작위 몹을 향해 비행하는 dynamic.
+/// 비진화는 명중 시 소멸, 지옥불(진화)은 전부 관통.
 class Fireball extends PositionComponent
     with HasGameReference<ZombieGame>, CollisionCallbacks {
   Fireball({
     required Vector2 position,
     required this.direction,
-    required this.damage,
-    this.pierce = 3,
-  }) : super(
+    required this.spec,
+    double scale = 1,
+  })  : _scale = scale,
+        super(
             position: position,
-            size: Vector2.all(22),
+            size: Vector2.all(22 * scale),
             anchor: Anchor.center,
             priority: 8);
 
   final Vector2 direction;
-  final double damage;
-  int pierce;
-  static const double speed = 260;
+  final HitSpec spec;
+  final double _scale;
+  static const double baseSpeed = 220;
   final _hit = <Monster>{};
   double _spin = 0;
+  double _life = 5.0;
 
   @override
   Future<void> onLoad() async {
-    add(CircleHitbox(radius: 9, anchor: Anchor.center, position: size / 2));
+    _life = 5.0 * game.stats.duration;
+    add(CircleHitbox(
+        radius: 9 * _scale, anchor: Anchor.center, position: size / 2));
   }
 
   @override
   void update(double dt) {
     super.update(dt);
-    position += direction * speed * dt;
+    position += direction * baseSpeed * game.stats.projSpeed * dt;
     _spin += dt * 8;
-    if (offscreen(position, game)) removeFromParent();
+    _life -= dt;
+    if (_life <= 0 || offscreen(position, game, 160)) removeFromParent();
   }
 
   @override
@@ -101,7 +118,7 @@ class Fireball extends PositionComponent
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
     canvas.rotate(_spin);
-    fireballSprite.render(canvas, 4.4);
+    fireballSprite.render(canvas, 4.4 * _scale);
     canvas.restore();
   }
 
@@ -111,49 +128,54 @@ class Fireball extends PositionComponent
     super.onCollisionStart(intersectionPoints, other);
     if (other is Monster && !_hit.contains(other)) {
       _hit.add(other);
-      other.takeDamage(damage, knockFrom: position);
-      if (pierce <= 0) {
-        removeFromParent();
-      } else {
-        pierce--;
-      }
+      applyHit(game, other, spec, position);
+      if (!spec.pierce) removeFromParent();
     }
   }
 }
 
-/// Axe — thrown in a parabolic arc, spinning, pierces everything it touches.
+/// 도끼 — 포물선 회전 투척, 닿는 모든 적 관통.
+/// 죽음의 나선(진화)은 8방향 직선 모드([fixedDir])로 발사된다.
 class AxeProjectile extends PositionComponent
     with HasGameReference<ZombieGame>, CollisionCallbacks {
   AxeProjectile({
     required Vector2 position,
     required this.velocity,
-    required this.damage,
-  }) : super(
+    required this.spec,
+    this.fixedDir,
+    double scale = 1,
+  })  : _scale = scale,
+        super(
             position: position,
-            size: Vector2.all(20),
+            size: Vector2.all(20 * scale),
             anchor: Anchor.center,
             priority: 8);
 
   final Vector2 velocity;
-  final double damage;
+  final HitSpec spec;
+  final Vector2? fixedDir; // 진화: 중력 없는 8방향 직선
+  final double _scale;
   static const double gravity = 320;
   double _spin = 0;
   double _life = 0;
+  late double _maxLife;
   final _hit = <Monster>{};
 
   @override
   Future<void> onLoad() async {
-    add(CircleHitbox(radius: 8, anchor: Anchor.center, position: size / 2));
+    _maxLife = 3.0 * game.stats.duration;
+    add(CircleHitbox(
+        radius: 8 * _scale, anchor: Anchor.center, position: size / 2));
   }
 
   @override
   void update(double dt) {
     super.update(dt);
-    velocity.y += gravity * dt;
+    if (fixedDir == null) velocity.y += gravity * dt;
     position += velocity * dt;
     _spin += dt * 14;
     _life += dt;
-    if (_life > 3 || offscreen(position, game, 140)) removeFromParent();
+    if (_life > _maxLife || offscreen(position, game, 140)) removeFromParent();
   }
 
   @override
@@ -161,7 +183,7 @@ class AxeProjectile extends PositionComponent
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
     canvas.rotate(_spin);
-    axeSprite.render(canvas, 3);
+    axeSprite.render(canvas, 3 * _scale);
     canvas.restore();
   }
 
@@ -171,12 +193,12 @@ class AxeProjectile extends PositionComponent
     super.onCollisionStart(intersectionPoints, other);
     if (other is Monster && !_hit.contains(other)) {
       _hit.add(other);
-      other.takeDamage(damage, knockFrom: position);
+      applyHit(game, other, spec, position);
     }
   }
 }
 
-/// Enemy acid projectile — damages the player on contact.
+/// 적 산성탄 — 플레이어 접촉 시 피해 (기존 웨이브 데이터 그대로)
 class AcidShot extends PositionComponent
     with HasGameReference<ZombieGame>, CollisionCallbacks {
   AcidShot({
@@ -190,7 +212,7 @@ class AcidShot extends PositionComponent
             priority: 7);
 
   final Vector2 direction;
-  final int damage;
+  final double damage;
   static const double speed = 220;
 
   @override

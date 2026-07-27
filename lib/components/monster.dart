@@ -23,6 +23,7 @@ class Monster extends PositionComponent
     required this.contactDamage,
     required this.gemKind,
     this.gemCount = 1,
+    this.isElite = false,
   })  : hp = maxHp,
         super(position: position, anchor: Anchor.center, priority: 5) {
     final cfg = _config(type);
@@ -39,18 +40,24 @@ class Monster extends PositionComponent
   final double contactDamage;
   final GemKind gemKind;
   final int gemCount;
+  final bool isElite; // 엘리트: 처치 시 보물상자/금화 (VS 분보스 역할)
 
   late final PixelSprite _sprite;
   late final double _pixel;
   late double radius;
 
   double _hitFlash = 0;
-  double _attackTimer = 0;
   double _shootTimer = 1.2;
-  final Vector2 _knock = Vector2.zero();
+
+  // ---- VS 피격 시스템 ----
+  /// 설치형(static) 무기 공용 피격 쿨다운 — 몹당 0.5초 (원작 Survivor 방식)
+  bool canBeAttacked = true;
+  double _staticCd = 0;
+  final Vector2 _kb = Vector2.zero(); // 넉백 잔여 속도 (감쇠)
 
   bool get isRanged => type == MonsterType.spitter || type == MonsterType.boss;
-  bool get showHpBar => type == MonsterType.brute || type == MonsterType.boss;
+  bool get showHpBar =>
+      type == MonsterType.brute || type == MonsterType.boss || isElite;
 
   @override
   Future<void> onLoad() async {
@@ -62,19 +69,22 @@ class Monster extends PositionComponent
   @override
   void update(double dt) {
     super.update(dt);
-    if (_attackTimer > 0) _attackTimer -= dt;
     if (_hitFlash > 0) _hitFlash -= dt;
+    if (_staticCd > 0) {
+      _staticCd -= dt;
+      if (_staticCd <= 0) canBeAttacked = true;
+    }
+
+    // 넉백 적용 + 감쇠 (COMBAT_SYSTEM: ×(1−7dt))
+    if (_kb.length2 > 4) {
+      position += _kb * dt;
+      _kb.scale(max(0, 1 - dt * 7));
+    }
 
     final to = game.player.position - position;
     final dist = to.length;
 
-    // knockback decay
-    if (!_knock.isZero()) {
-      position += _knock * dt;
-      _knock.scale(max(0, 1 - dt * 8));
-      if (_knock.length < 2) _knock.setZero();
-    }
-
+    // 스피터는 사거리를 유지하고, 나머지는 직진 추적 (기존 웨이브 데이터)
     final keepRange = type == MonsterType.spitter ? 170.0 : 0.0;
     if (dist > keepRange && dist > 0.001) {
       position += to.normalized() * speed * dt;
@@ -105,21 +115,37 @@ class Monster extends PositionComponent
     }
   }
 
-  void takeDamage(double amount, {Vector2? knockFrom}) {
-    final dmg = amount.round();
+  /// 투사체(dynamic) 직접 피해
+  void takeDamage(double amount,
+      {bool crit = false, Vector2? from, double knock = 0}) {
     hp -= amount;
     _hitFlash = 0.08;
-    game.add(FloatingText(
-        position: Vector2(position.x, position.y - radius - 4),
-        text: '$dmg',
-        color: const Color(0xFFFFF176)));
-    if (knockFrom != null && type != MonsterType.boss) {
-      final push = position - knockFrom;
-      if (!push.isZero()) {
-        _knock.setFrom(push.normalized() * (type == MonsterType.brute ? 40 : 90));
-      }
-    }
+    _applyKnock(from, knock);
+    game.spawnDamageText(amount, position - Vector2(0, radius + 4), crit: crit);
     if (hp <= 0) _die();
+  }
+
+  /// 설치형(static) 무기 피해 — 몹당 0.5초 쿨다운. 적용 여부를 반환(흡혈용).
+  bool hitByStatic(double amount,
+      {bool crit = false, Vector2? from, double knock = 0}) {
+    if (!canBeAttacked) return false;
+    canBeAttacked = false;
+    _staticCd = 0.5;
+    hp -= amount;
+    _hitFlash = 0.08;
+    _applyKnock(from, knock);
+    game.spawnDamageText(amount, position - Vector2(0, radius + 4), crit: crit);
+    if (hp <= 0) _die();
+    return true;
+  }
+
+  void _applyKnock(Vector2? from, double knock) {
+    if (knock <= 0 || type == MonsterType.boss) return;
+    final dir = position - (from ?? game.player.position);
+    if (dir.length2 < 0.001) return;
+    dir.normalize();
+    // 탱커는 넉백 저항
+    _kb.add(dir * knock * (type == MonsterType.brute ? 0.4 : 1.0));
   }
 
   void _die() {
@@ -141,9 +167,9 @@ class Monster extends PositionComponent
   void onCollision(
       Set<Vector2> intersectionPoints, PositionComponent other) {
     super.onCollision(intersectionPoints, other);
-    if (other is Player && _attackTimer <= 0) {
-      _attackTimer = 0.6;
-      game.damagePlayer(contactDamage.round());
+    // VS 방식: 접촉 피해는 플레이어의 0.5초 무적이 게이트한다
+    if (other is Player) {
+      game.damagePlayer(contactDamage);
     }
   }
 
@@ -152,6 +178,16 @@ class Monster extends PositionComponent
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
     _sprite.render(canvas, _pixel);
+    if (isElite) {
+      // 엘리트 표식: 금색 링
+      canvas.drawCircle(
+          Offset.zero,
+          radius + 3,
+          Paint()
+            ..color = const Color(0xFFFFD54F)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2);
+    }
     if (_hitFlash > 0) {
       _sprite.render(canvas, _pixel, tint: const Color(0xCCFFFFFF));
     }
@@ -159,7 +195,7 @@ class Monster extends PositionComponent
 
     if (showHpBar && hp < maxHp) {
       final w = radius * 2;
-      final y = -2.0;
+      const y = -2.0;
       canvas.drawRect(Rect.fromLTWH(size.x / 2 - w / 2, y, w, 4),
           Paint()..color = const Color(0xCC000000));
       canvas.drawRect(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../zombie_game.dart';
 import '../skills.dart';
+import '../stats.dart';
 
 String _mmss(int s) =>
     '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
@@ -30,11 +31,12 @@ class StartOverlay extends StatelessWidget {
                   color: Colors.white70, fontSize: 20, letterSpacing: 6)),
           const SizedBox(height: 20),
           const SizedBox(
-            width: 420,
+            width: 460,
             child: Text(
               'WASD / 방향키로 이동. 무기는 자동 공격합니다.\n'
-              '몬스터를 처치해 보석을 모으고, 레벨업마다 무기·아이템을 선택하세요.\n'
-              '2분 30초를 버티면 보스가 등장합니다!',
+              '보석을 모아 레벨업 — 무기(8레벨)와 장신구를 조합하세요.\n'
+              '만렙 무기 + 대응 장신구 = 엘리트의 보물상자에서 진화!\n'
+              '2분 30초를 버티면 보스가 등장합니다.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white60, fontSize: 14, height: 1.5),
             ),
@@ -71,12 +73,12 @@ class Hud extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: ValueListenableBuilder<int>(
+                child: ValueListenableBuilder<double>(
                   valueListenable: game.expN,
-                  builder: (_, xp, _) => ValueListenableBuilder<int>(
+                  builder: (_, xp, _) => ValueListenableBuilder<double>(
                     valueListenable: game.expMaxN,
                     builder: (_, mx, _) => LinearProgressIndicator(
-                      value: mx == 0 ? 0 : xp / mx,
+                      value: mx == 0 ? 0 : (xp / mx).clamp(0.0, 1.0),
                       minHeight: 10,
                       backgroundColor: const Color(0xFF1b2330),
                       valueColor:
@@ -89,7 +91,7 @@ class Hud extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          // timer + kills
+          // timer + kills + gold
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -113,9 +115,35 @@ class Hud extends StatelessWidget {
                     style: const TextStyle(
                         color: Colors.white70, fontSize: 16)),
               ),
+              const SizedBox(width: 16),
+              ValueListenableBuilder<int>(
+                valueListenable: game.goldN,
+                builder: (_, g, _) => Text('🪙 $g',
+                    style: const TextStyle(
+                        color: Color(0xFFFFD54F), fontSize: 16)),
+              ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
+          // banner (경고/진화 알림)
+          ValueListenableBuilder<String?>(
+            valueListenable: game.banner,
+            builder: (_, text, _) => text == null
+                ? const SizedBox(height: 22)
+                : Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 3),
+                    decoration: BoxDecoration(
+                        color: const Color(0xCC1b2330),
+                        borderRadius: BorderRadius.circular(12)),
+                    child: Text(text,
+                        style: const TextStyle(
+                            color: Color(0xFFFFD54F),
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold)),
+                  ),
+          ),
+          const SizedBox(height: 2),
           // HP bar
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -132,13 +160,13 @@ class Hud extends StatelessWidget {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(5),
                         child: LinearProgressIndicator(
-                          value: mx == 0 ? 0 : hp / mx,
+                          value: mx == 0 ? 0 : (hp / mx).clamp(0.0, 1.0),
                           minHeight: 12,
                           backgroundColor: const Color(0xFF2b1416),
                           valueColor: AlwaysStoppedAnimation(Color.lerp(
                               const Color(0xFFE53935),
                               const Color(0xFF66BB6A),
-                              (hp / mx).clamp(0, 1))!),
+                              (hp / mx).clamp(0.0, 1.0))!),
                         ),
                       ),
                     ),
@@ -175,31 +203,40 @@ class _InventoryStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final levels = game.player.skillLevels;
-    Widget chip(String id) {
-      final def = kItemById[id]!;
-      return Container(
-        margin: const EdgeInsets.only(right: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-        decoration: BoxDecoration(
-            color: const Color(0xAA0d1117),
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: const Color(0x33FFFFFF))),
-        child: Text('${def.emoji}${levels[id]}',
-            style: const TextStyle(fontSize: 14, color: Colors.white)),
-      );
-    }
+    Widget chip(String emoji, String label, {bool highlight = false}) =>
+        Container(
+          margin: const EdgeInsets.only(right: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+          decoration: BoxDecoration(
+              color: const Color(0xAA0d1117),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                  color: highlight
+                      ? const Color(0xFFFFD54F)
+                      : const Color(0x33FFFFFF))),
+          child: Text('$emoji$label',
+              style: const TextStyle(fontSize: 14, color: Colors.white)),
+        );
 
-    final weaponIds =
-        levels.keys.where((k) => kItemById[k]?.isWeapon ?? false).toList();
-    final accIds =
-        levels.keys.where((k) => !(kItemById[k]?.isWeapon ?? true)).toList();
+    final weaponChips = <Widget>[];
+    for (final e in game.player.weapons.entries) {
+      final def = kWeaponById[e.key]!;
+      final evolved = e.value.evolved;
+      final emoji = evolved ? kEvolutions[e.key]!.emoji : def.emoji;
+      weaponChips.add(chip(emoji, evolved ? 'MAX' : '${e.value.level}',
+          highlight: evolved));
+    }
+    final passiveChips = <Widget>[];
+    for (final e in game.player.passives.entries) {
+      final def = kPassiveById[e.key]!;
+      passiveChips.add(chip(def.emoji, '${e.value}'));
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(children: weaponIds.map(chip).toList()),
+        Row(children: weaponChips),
         const SizedBox(height: 4),
-        Row(children: accIds.map(chip).toList()),
+        Row(children: passiveChips),
       ],
     );
   }
@@ -225,8 +262,32 @@ class LevelUpOverlay extends StatelessWidget {
                     fontSize: 34,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 2)),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             for (final o in offers) _OfferCard(offer: o, game: game),
+            const SizedBox(height: 14),
+            // 새로고침 / 건너뛰기 (VS RNG 통제 소모품)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _SmallButton(
+                  label: '🔄 새로고침 ${game.rerollsLeft}',
+                  enabled: game.rerollsLeft > 0,
+                  onTap: game.rerollUpgrades,
+                ),
+                const SizedBox(width: 10),
+                _SmallButton(
+                  label: '⏭ 건너뛰기 ${game.skipsLeft}',
+                  enabled: game.skipsLeft > 0,
+                  onTap: game.skipUpgrade,
+                ),
+              ],
+            ),
+            if (game.banishesLeft > 0)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('🗑 = 이번 판에서 그 선택지를 다시 안 보기',
+                    style: TextStyle(color: Colors.white38, fontSize: 12)),
+              ),
           ],
         ),
       ),
@@ -241,7 +302,7 @@ class _OfferCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isNew = offer.isNew;
+    final isNew = offer.levelLabel == 'NEW!';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Material(
@@ -250,7 +311,7 @@ class _OfferCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           onTap: () => game.chooseOffer(offer),
           child: Container(
-            width: 380,
+            width: 400,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: const Color(0xFF1b2330),
@@ -263,7 +324,7 @@ class _OfferCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Text(offer.def.emoji, style: const TextStyle(fontSize: 32)),
+                Text(offer.emoji, style: const TextStyle(fontSize: 32)),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -271,7 +332,7 @@ class _OfferCard extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Text(offer.def.name,
+                          Text(offer.title,
                               style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 18,
@@ -287,19 +348,72 @@ class _OfferCard extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 3),
-                      Text(offer.def.blurb,
+                      Text(offer.desc,
                           style: const TextStyle(
                               color: Colors.white60, fontSize: 13)),
                     ],
                   ),
                 ),
-                Text(
-                  offer.def.isWeapon ? '무기' : '아이템',
-                  style: const TextStyle(color: Colors.white30, fontSize: 11),
-                ),
+                Text(offer.isWeapon ? '무기' : '장신구',
+                    style:
+                        const TextStyle(color: Colors.white30, fontSize: 11)),
+                if (game.banishesLeft > 0) ...[
+                  const SizedBox(width: 8),
+                  InkWell(
+                    onTap: () => game.banishUpgrade(offer),
+                    child: const Padding(
+                      padding: EdgeInsets.all(4),
+                      child:
+                          Text('🗑', style: TextStyle(fontSize: 16)),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class ChestOverlay extends StatelessWidget {
+  const ChestOverlay({super.key, required this.game});
+  final ZombieGame game;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xE60d1117),
+      alignment: Alignment.center,
+      child: Container(
+        width: 380,
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1b2330),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFFFC400), width: 2),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('🎁 보물상자!',
+                style: TextStyle(
+                    color: Color(0xFFFFC400),
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900)),
+            const SizedBox(height: 14),
+            for (final line in game.chestLines)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Text(line,
+                    textAlign: TextAlign.center,
+                    style:
+                        const TextStyle(color: Colors.white, fontSize: 16)),
+              ),
+            const SizedBox(height: 18),
+            _BigButton(label: '확인', onTap: game.closeChest),
+          ],
         ),
       ),
     );
@@ -313,10 +427,9 @@ class GameOverOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _EndScreen(
-      title: 'GAME OVER',
-      titleColor: const Color(0xFFE53935),
-      game: game,
-    );
+        title: 'GAME OVER',
+        titleColor: const Color(0xFFE53935),
+        game: game);
   }
 }
 
@@ -327,10 +440,9 @@ class VictoryOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _EndScreen(
-      title: 'CHAPTER 1 CLEAR!',
-      titleColor: const Color(0xFFFFD54F),
-      game: game,
-    );
+        title: 'CHAPTER 1 CLEAR!',
+        titleColor: const Color(0xFFFFD54F),
+        game: game);
   }
 }
 
@@ -357,7 +469,8 @@ class _EndScreen extends StatelessWidget {
                   letterSpacing: 2)),
           const SizedBox(height: 16),
           Text(
-            'LV ${game.levelN.value}   ·   처치 ${game.killN.value}   ·   생존 ${_mmss(game.timeN.value)}',
+            'LV ${game.levelN.value}   ·   처치 ${game.killN.value}   ·   '
+            '🪙 ${game.goldN.value}   ·   생존 ${_mmss(game.timeN.value)}',
             style: const TextStyle(color: Colors.white, fontSize: 18),
           ),
           const SizedBox(height: 28),
@@ -385,6 +498,29 @@ class _BigButton extends StatelessWidget {
       ),
       child: Text(label,
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+    );
+  }
+}
+
+class _SmallButton extends StatelessWidget {
+  const _SmallButton(
+      {required this.label, required this.enabled, required this.onTap});
+  final String label;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: enabled ? onTap : null,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: Colors.white,
+        disabledForegroundColor: Colors.white24,
+        side: BorderSide(
+            color: enabled ? const Color(0xFF3a4a63) : Colors.white12),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      ),
+      child: Text(label, style: const TextStyle(fontSize: 14)),
     );
   }
 }
