@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flame/components.dart';
 import 'package:flame/game.dart';
 import 'package:flame/input.dart';
 import 'package:flutter/material.dart';
@@ -8,29 +9,57 @@ import 'package:flutter/services.dart';
 import 'audio/game_audio.dart';
 import 'skills.dart';
 import 'stats.dart';
+import 'meta/meta.dart';
 import 'components/player.dart';
 import 'components/monster.dart';
+import 'components/spawner.dart';
 import 'components/gem.dart';
 import 'components/effects.dart';
 import 'components/background.dart';
 
-enum GamePhase { menu, playing, levelup, chest, won, lost }
+enum GamePhase { menu, playing, levelup, chest, clear, won, lost }
 
-/// 챕터1 게임 허브 — 기존 웨이브 데이터(150초·스테이지 구성·엘리트·보스) 위에
-/// VS 전투 방식(COMBAT_SYSTEM.md: 곱연산 스탯·8레벨 무기·진화·보물상자·
-/// 새로고침/건너뛰기/지우기)을 얹었다.
+/// VS 표준 30분 런 (COMBAT_SYSTEM.md 이식):
+/// 14페이즈 각본 + 스웜/포위/스테이지 보스/사신 + 모드 3종(하이퍼/단축/무한).
 class ZombieGame extends FlameGame
-    with HasCollisionDetection, KeyboardEvents {
+    with HasCollisionDetection, KeyboardEvents, HasTimeScale {
   ZombieGame();
+
+  // ---- 런 타임라인 (VS 표준 30분) ----
+  static const double kRunSeconds = 1800; // 30:00 사신/클리어
+  static const double kStageBossAt = 1500; // 25:00 스테이지 보스
+  static const double kChestGateAt = 600; // 10:00 진화 상자 개방
+  static const double kChestCooldown = 40;
 
   final Random rng = Random();
   late Player player;
+  late MobSpawner spawner;
 
   GamePhase phase = GamePhase.menu;
   Set<LogicalKeyboardKey> keysPressed = {};
 
-  // ---- VS 곱연산 스탯 (장신구로 성장) ----
   PlayerStats stats = PlayerStats();
+
+  // ---- 모드 (VS식 해금 토글, 중첩 가능) ----
+  MetaProgress meta = MetaProgress.load();
+  bool modeHyper = false; // 적 강화 + 골드 +50%
+  bool modeTurbo = false; // 2배속 + 경험치 +25%
+  bool modeEndless = false; // 사신·클리어 없음, 각본 루프 + 사이클 강화
+  final ValueNotifier<int> metaVersion = ValueNotifier(0);
+
+  /// 무한 모드 사이클 (0부터). 일반 모드는 항상 0.
+  int get endlessCycle =>
+      modeEndless ? (elapsed ~/ kRunSeconds).clamp(0, 99) : 0;
+
+  /// 각본 기준 시간 (무한 모드는 30분마다 반복)
+  double get cycleTime => modeEndless ? elapsed % kRunSeconds : elapsed;
+
+  /// 시간 경과 몹 체력 배율 × 저주 × 하이퍼 × 무한 사이클
+  double get waveHpMult =>
+      (1 + max(0, cycleTime - 120) / 60 * 0.35) *
+      stats.curseHp *
+      (modeHyper ? 1.5 : 1.0) *
+      (1 + endlessCycle);
 
   // ---- HUD-bound state ----
   final ValueNotifier<int> levelN = ValueNotifier(1);
@@ -45,27 +74,22 @@ class ZombieGame extends FlameGame
   final ValueNotifier<List<LevelUpOffer>> offers = ValueNotifier([]);
   final ValueNotifier<String?> banner = ValueNotifier(null);
 
-  // ---- 레벨업 보조 (VS: 새로고침/건너뛰기/지우기) ----
+  // ---- 레벨업 보조 ----
   int rerollsLeft = 2, skipsLeft = 2, banishesLeft = 2;
   final Set<String> banished = {};
   bool _leveling = false;
 
-  // ---- 보물상자/진화 ----
-  static const double kChestGateAt = 50; // 챕터의 1/3 지점부터 상자 개방
-  static const double kChestCooldown = 40;
+  // ---- 보물상자/클리어 ----
   double lastChestAt = -999;
   List<String> chestLines = [];
+  bool cleared = false;
+  bool reaperWarned = false;
+  bool endlessJustUnlocked = false;
 
-  // ---- 챕터1 웨이브 데이터 (기존 그대로) ----
-  static const double chapterDuration = 150; // 보스 등장 시점
   double elapsed = 0;
-  double _spawnTimer = 0;
-  double _eliteTimer = 18;
-  bool _bossSpawned = false;
 
   bool get weaponsActive => phase == GamePhase.playing;
   int get enemyCount => children.whereType<Monster>().length;
-  int get stage => min(5, 1 + elapsed ~/ 30);
 
   @override
   Color backgroundColor() => const Color(0xFF12161d);
@@ -81,9 +105,6 @@ class ZombieGame extends FlameGame
     }
 
     elapsed = 0;
-    _spawnTimer = 0;
-    _eliteTimer = 18;
-    _bossSpawned = false;
     _leveling = false;
     stats = PlayerStats();
     levelN.value = 1;
@@ -101,18 +122,26 @@ class ZombieGame extends FlameGame
     banished.clear();
     lastChestAt = -999;
     chestLines = [];
+    cleared = false;
+    reaperWarned = false;
+    endlessJustUnlocked = false;
     banner.value = null;
+
+    // 단축 모드: 전체 2배속 (자식 컴포넌트는 HasTimeScale이 스케일)
+    timeScale = modeTurbo ? 2.0 : 1.0;
 
     player = Player()..position = size / 2;
     add(player);
-    player.acquireWeapon('magicwand'); // 시작 무기
+    player.acquireWeapon('magicwand');
+
+    spawner = MobSpawner();
+    add(spawner);
+    spawner.reset();
 
     phase = GamePhase.playing;
-    overlays.remove('start');
-    overlays.remove('gameover');
-    overlays.remove('victory');
-    overlays.remove('levelup');
-    overlays.remove('chest');
+    for (final o in ['start', 'gameover', 'victory', 'levelup', 'chest', 'clear']) {
+      overlays.remove(o);
+    }
     overlays.add('hud');
 
     GameAudio.init();
@@ -124,35 +153,24 @@ class ZombieGame extends FlameGame
     super.update(dt);
     if (phase != GamePhase.playing) return;
 
-    elapsed += dt;
+    // 주의(COMBAT_SYSTEM A-8): 이 오버라이드는 스케일 전 dt를 받으므로
+    // 게임 시계는 직접 배속을 곱한다.
+    final sdt = dt * timeScale;
+    elapsed += sdt;
     timeN.value = elapsed.floor();
 
-    // 회복 스탯: 초당 재생 (VS Recovery)
     if (stats.recovery > 0 && hpN.value < maxHpN.value) {
-      hpN.value = (hpN.value + stats.recovery * dt).clamp(0, maxHpN.value);
+      hpN.value = (hpN.value + stats.recovery * sdt).clamp(0, maxHpN.value);
     }
 
-    if (!_bossSpawned && elapsed >= chapterDuration) {
-      _spawnBoss();
-      return;
-    }
-    if (_bossSpawned) return; // 보스전 중에는 일반 스폰 없음
-
-    // 기존 웨이브 데이터 + 저주(스폰 가속)
-    _spawnTimer -= dt;
-    if (_spawnTimer <= 0) {
-      _spawnTimer = max(0.28, 1.0 - stage * 0.13) / stats.curseSpawn;
-      _spawnNormal();
-    }
-    _eliteTimer -= dt;
-    if (_eliteTimer <= 0) {
-      _eliteTimer = 22;
-      _spawnElite();
+    // 30:00 도달 = 스테이지 클리어 (무한 모드는 계속 루프)
+    if (!modeEndless && !cleared && elapsed >= kRunSeconds) {
+      _stageClear();
     }
   }
 
-  // ---------------------------------------------------------------- spawning
-  Vector2 _edgeSpawn() {
+  // ---------------------------------------------------------------- helpers
+  Vector2 edgeSpawn() {
     final p = player.position;
     switch (rng.nextInt(4)) {
       case 0:
@@ -166,114 +184,6 @@ class ZombieGame extends FlameGame
     }
   }
 
-  double get _hpScale => (1 + elapsed / 55) * stats.curseHp;
-
-  void _spawnNormal() {
-    final roll = rng.nextDouble();
-    MonsterType type;
-    if (stage <= 1) {
-      type = MonsterType.grunt;
-    } else if (stage == 2) {
-      type = roll < 0.6 ? MonsterType.grunt : MonsterType.runner;
-    } else if (stage == 3) {
-      type = roll < 0.45
-          ? MonsterType.grunt
-          : (roll < 0.8 ? MonsterType.runner : MonsterType.spitter);
-    } else if (stage == 4) {
-      type = roll < 0.35
-          ? MonsterType.grunt
-          : roll < 0.6
-              ? MonsterType.runner
-              : roll < 0.85
-                  ? MonsterType.spitter
-                  : MonsterType.brute;
-    } else {
-      type = roll < 0.3
-          ? MonsterType.runner
-          : roll < 0.55
-              ? MonsterType.grunt
-              : roll < 0.8
-                  ? MonsterType.spitter
-                  : MonsterType.brute;
-    }
-    _spawn(type);
-  }
-
-  void _spawn(MonsterType type) {
-    final pos = _edgeSpawn();
-    switch (type) {
-      case MonsterType.grunt:
-        add(Monster(
-            position: pos,
-            type: type,
-            maxHp: 12 * _hpScale,
-            speed: 42,
-            contactDamage: 8,
-            gemKind: GemKind.small));
-        break;
-      case MonsterType.runner:
-        add(Monster(
-            position: pos,
-            type: type,
-            maxHp: 8 * _hpScale,
-            speed: 96,
-            contactDamage: 6,
-            gemKind: GemKind.small));
-        break;
-      case MonsterType.spitter:
-        add(Monster(
-            position: pos,
-            type: type,
-            maxHp: 18 * _hpScale,
-            speed: 46,
-            contactDamage: 8,
-            gemKind: GemKind.mid));
-        break;
-      case MonsterType.brute:
-        add(Monster(
-            position: pos,
-            type: type,
-            maxHp: 70 * _hpScale,
-            speed: 30,
-            contactDamage: 16,
-            gemKind: GemKind.mid,
-            gemCount: 2));
-        break;
-      case MonsterType.boss:
-        break;
-    }
-  }
-
-  void _spawnElite() {
-    if (stage < 2) return;
-    add(Monster(
-        position: _edgeSpawn(),
-        type: MonsterType.brute,
-        maxHp: 110 * _hpScale,
-        speed: 36,
-        contactDamage: 18,
-        gemKind: GemKind.big,
-        gemCount: 3,
-        isElite: true));
-  }
-
-  void _spawnBoss() {
-    _bossSpawned = true;
-    // 보스 등장 시 필드 몹 전멸 (기존 규칙)
-    children.whereType<Monster>().forEach((m) => m.removeFromParent());
-    add(Monster(
-        position: Vector2(size.x / 2, 60),
-        type: MonsterType.boss,
-        maxHp: 3600,
-        speed: 34,
-        contactDamage: 26,
-        gemKind: GemKind.big,
-        gemCount: 18));
-    showBanner('👹 보스가 나타났다!');
-    GameAudio.sfx('boss');
-  }
-
-  // ---------------------------------------------------------------- enemies
   Monster? nearestEnemy(Vector2 from) {
     Monster? best;
     double bestD = double.infinity;
@@ -300,15 +210,14 @@ class ZombieGame extends FlameGame
       add(Gem(position: position, kind: kind));
 
   void gainGold(int amount) {
-    goldN.value += amount;
+    // 하이퍼 모드: 골드 +50%
+    goldN.value += (amount * (modeHyper ? 1.5 : 1.0)).round();
     GameAudio.sfx('gem');
   }
 
-  /// 데미지 숫자 — 동시 표시 40개 제한 (VS 후반 프레임 보호)
   void spawnDamageText(double dmg, Vector2 pos, {bool crit = false}) {
     if (children.whereType<FloatingText>().length > 40) return;
-    add(FloatingText(
-        position: pos, text: dmg.round().toString(), crit: crit));
+    add(FloatingText(position: pos, text: dmg.round().toString(), crit: crit));
   }
 
   void showBanner(String text, [double seconds = 3.5]) {
@@ -326,14 +235,23 @@ class ZombieGame extends FlameGame
 
   void gainExp(double amount) {
     if (_leveling) return;
-    expN.value += amount * stats.growth * stats.curseExp;
+    // 단축 모드: 경험치 +25%
+    expN.value +=
+        amount * stats.growth * stats.curseExp * (modeTurbo ? 1.25 : 1.0);
     if (expN.value >= expMaxN.value) _levelUp();
   }
 
   void _levelUp() {
     levelN.value++;
+    // 해금: 한 판 레벨 30 → 단축 모드
+    if (levelN.value >= 30 && !meta.turboUnlocked) {
+      meta.turboUnlocked = true;
+      meta.save();
+      metaVersion.value++;
+      showBanner('🔓 단축 모드 해금! (메뉴에서 선택)', 4);
+    }
     expN.value -= expMaxN.value;
-    expMaxN.value *= 1.3; // VS 곡선: 50 × 1.3^(lvl-1)
+    expMaxN.value *= 1.3;
     offers.value = _buildOptions();
     _leveling = true;
     phase = GamePhase.levelup;
@@ -348,7 +266,7 @@ class ZombieGame extends FlameGame
     overlays.remove('levelup');
     phase = GamePhase.playing;
     resumeEngine();
-    if (expN.value >= expMaxN.value) _levelUp(); // 연속 레벨업
+    if (expN.value >= expMaxN.value) _levelUp();
   }
 
   void chooseOffer(LevelUpOffer offer) {
@@ -358,21 +276,18 @@ class ZombieGame extends FlameGame
     _closeLevelUp();
   }
 
-  /// 새로고침 (VS Reroll)
   void rerollUpgrades() {
     if (rerollsLeft <= 0) return;
     rerollsLeft--;
     offers.value = _buildOptions();
   }
 
-  /// 건너뛰기 (VS Skip)
   void skipUpgrade() {
     if (skipsLeft <= 0) return;
     skipsLeft--;
     _closeLevelUp();
   }
 
-  /// 지우기 (VS Banish) — 이번 판에서 해당 선택지 영구 제거
   void banishUpgrade(LevelUpOffer offer) {
     if (banishesLeft <= 0) return;
     banishesLeft--;
@@ -385,13 +300,11 @@ class ZombieGame extends FlameGame
     }
   }
 
-  /// 4번째 선택지 확률 — 행운의 영향
   double get fourthChance => (0.05 + (stats.luck - 1.0) * 0.5).clamp(0.0, 0.6);
 
   List<LevelUpOffer> _buildOptions() {
     final pool = <LevelUpOffer>[];
 
-    // 무기 강화 / 신규
     for (final w in kWeapons) {
       final key = 'w:${w.id}';
       if (banished.contains(key)) continue;
@@ -417,7 +330,6 @@ class ZombieGame extends FlameGame
       }
     }
 
-    // 장신구 강화 / 신규 (슬롯 6)
     for (final p in kPassives) {
       final key = 'p:${p.id}';
       if (banished.contains(key)) continue;
@@ -443,7 +355,6 @@ class ZombieGame extends FlameGame
       }
     }
 
-    // 전부 만렙 → 보급 (VS: 치킨/골드)
     if (pool.isEmpty) {
       return [
         LevelUpOffer(
@@ -470,14 +381,12 @@ class ZombieGame extends FlameGame
     return pool.take(n).toList();
   }
 
-  /// 장신구 변화 반영 — 곱연산 스탯 재계산
   void recomputeStats() {
     stats = PlayerStats.from(player.passives);
     player.applyStats(stats);
   }
 
   // ---------------------------------------------------------------- chest/evo
-  /// 진화 가능한 무기 (만렙 8 + 대응 장신구 보유)
   String? evolveEligible() {
     for (final id in player.weapons.keys) {
       final evo = kEvolutions[id];
@@ -491,9 +400,9 @@ class ZombieGame extends FlameGame
     return null;
   }
 
-  /// 엘리트 처치 → 보물상자(게이트/쿨다운) 또는 금화 (VS 분보스 규칙)
+  /// 분보스 처치 → 10:00 게이트 + 40초 쿨다운 지나면 보물상자, 아니면 금화
   void onEliteKilled(Vector2 position) {
-    if (elapsed >= kChestGateAt && elapsed - lastChestAt > kChestCooldown) {
+    if (cycleTime >= kChestGateAt && elapsed - lastChestAt > kChestCooldown) {
       lastChestAt = elapsed;
       add(TreasureChest(position: position.clone()));
     } else {
@@ -504,6 +413,27 @@ class ZombieGame extends FlameGame
                     (rng.nextDouble() - 0.5) * 36),
             value: 5));
       }
+    }
+  }
+
+  /// 25:00 스테이지 보스 처치 → 확정 상자 + 금화 소나기 + 하이퍼 해금
+  void onStageBossKilled(Vector2 position) {
+    lastChestAt = elapsed;
+    add(TreasureChest(position: position.clone()));
+    for (var i = 0; i < 10; i++) {
+      add(GoldCoin(
+          position: position +
+              Vector2((rng.nextDouble() - 0.5) * 160,
+                  (rng.nextDouble() - 0.5) * 120),
+          value: 5));
+    }
+    if (!meta.hyperUnlocked) {
+      meta.hyperUnlocked = true;
+      meta.save();
+      metaVersion.value++;
+      showBanner('🔓 하이퍼 모드 해금! (메뉴에서 선택)', 5);
+    } else {
+      showBanner('💥 스테이지 보스 격파!', 3);
     }
   }
 
@@ -535,12 +465,41 @@ class ZombieGame extends FlameGame
     resumeEngine();
   }
 
+  // ---------------------------------------------------------------- clear
+  void _stageClear() {
+    cleared = true;
+    goldN.value += 100; // 클리어 보너스
+    if (!meta.endlessUnlocked) {
+      meta.endlessUnlocked = true;
+      endlessJustUnlocked = true;
+      meta.save();
+      metaVersion.value++;
+    }
+    GameAudio.sfx('levelup');
+    phase = GamePhase.clear;
+    overlays.add('clear');
+    pauseEngine();
+  }
+
+  /// "계속 도전" — 사신을 피하며 기록 도전
+  void continueAfterClear() {
+    overlays.remove('clear');
+    phase = GamePhase.playing;
+    resumeEngine();
+    showBanner('☠ 사신이 몰려온다! 얼마나 버틸 수 있을까?', 4);
+  }
+
+  /// "여기서 승리" — 승리 화면으로 종료
+  void finishRun() {
+    overlays.remove('clear');
+    _victory();
+  }
+
   // ---------------------------------------------------------------- combat
   void healPlayer(double amount) {
     hpN.value = (hpN.value + amount).clamp(0, maxHpN.value);
   }
 
-  /// 접촉/투사체 피해 — 무적 0.5s 게이트 + 방어력 고정 감소(최소 1)
   void damagePlayer(double amount) {
     if (phase != GamePhase.playing) return;
     if (!player.tryHit()) return;
@@ -552,28 +511,46 @@ class ZombieGame extends FlameGame
 
   void onMonsterKilled(Monster m) {
     killN.value++;
-    if (m.isElite) onEliteKilled(m.position);
-    // 일반 몹 4% 금화 드랍
-    if (!m.isElite && m.type != MonsterType.boss && rng.nextDouble() < 0.04) {
+    if (m.isStageBoss) {
+      onStageBossKilled(m.position);
+    } else if (m.isElite) {
+      onEliteKilled(m.position);
+    } else if (m.type != MonsterType.boss && rng.nextDouble() < 0.04) {
       add(GoldCoin(position: m.position.clone(), value: 1));
     }
-    if (m.type == MonsterType.boss) _victory();
   }
 
   void _gameOver() {
     if (phase != GamePhase.playing) return;
-    phase = GamePhase.lost;
+    timeScale = 1.0;
     overlays.remove('hud');
-    overlays.add('gameover');
+    if (cleared) {
+      // VS: 클리어 후 사신에게 죽어도 승리로 표시
+      phase = GamePhase.won;
+      overlays.add('victory');
+    } else {
+      phase = GamePhase.lost;
+      overlays.add('gameover');
+    }
     GameAudio.stopBgm();
   }
 
   void _victory() {
     phase = GamePhase.won;
-    goldN.value += 100; // 클리어 보너스
+    timeScale = 1.0;
     overlays.remove('hud');
     overlays.add('victory');
     GameAudio.stopBgm();
+  }
+
+  /// 결과 화면 → 메뉴 (모드 다시 고르기)
+  void backToMenu() {
+    overlays.remove('gameover');
+    overlays.remove('victory');
+    overlays.remove('hud');
+    phase = GamePhase.menu;
+    overlays.add('start');
+    resumeEngine();
   }
 
   @override

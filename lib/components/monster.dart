@@ -11,7 +11,8 @@ import 'gem.dart';
 import 'effects.dart';
 import 'projectiles.dart';
 
-enum MonsterType { grunt, runner, brute, spitter, boss }
+/// mob1~mob5 + boss(분보스/스테이지보스/사신) — 30분 각본의 몹 티어
+enum MonsterType { grunt, runner, spitter, brute, shade, boss }
 
 class Monster extends PositionComponent
     with HasGameReference<ZombieGame>, CollisionCallbacks {
@@ -23,10 +24,15 @@ class Monster extends PositionComponent
     required this.contactDamage,
     required this.gemKind,
     this.gemCount = 1,
-    this.isElite = false,
+    this.gemChance = 1.0,
+    this.isElite = false, // 분보스: 처치 시 보물상자/금화
+    this.isStageBoss = false, // 25:00 보스: 거대·확정 상자·하이퍼 해금
+    this.isReaper = false, // 사신: 사실상 불사·접촉 즉사
+    this.chargeDir, // 스웜: 고정 방향 직진 (추적 안 함)
+    this.lifespan, // 수명(초) — 지나면 조용히 소멸 (드랍/킬 없음)
   })  : hp = maxHp,
         super(position: position, anchor: Anchor.center, priority: 5) {
-    final cfg = _config(type);
+    final cfg = _config(type, stageBoss: isStageBoss, reaper: isReaper);
     _sprite = cfg.sprite;
     _pixel = cfg.pixel;
     radius = cfg.radius;
@@ -40,7 +46,12 @@ class Monster extends PositionComponent
   final double contactDamage;
   final GemKind gemKind;
   final int gemCount;
-  final bool isElite; // 엘리트: 처치 시 보물상자/금화 (VS 분보스 역할)
+  final double gemChance;
+  final bool isElite;
+  final bool isStageBoss;
+  final bool isReaper;
+  final Vector2? chargeDir;
+  double? lifespan;
 
   late final PixelSprite _sprite;
   late final double _pixel;
@@ -50,14 +61,18 @@ class Monster extends PositionComponent
   double _shootTimer = 1.2;
 
   // ---- VS 피격 시스템 ----
-  /// 설치형(static) 무기 공용 피격 쿨다운 — 몹당 0.5초 (원작 Survivor 방식)
-  bool canBeAttacked = true;
+  bool canBeAttacked = true; // 설치형 공용 0.5s 피격 쿨다운
   double _staticCd = 0;
-  final Vector2 _kb = Vector2.zero(); // 넉백 잔여 속도 (감쇠)
+  final Vector2 _kb = Vector2.zero();
 
-  bool get isRanged => type == MonsterType.spitter || type == MonsterType.boss;
+  bool get isRanged =>
+      type == MonsterType.spitter ||
+      (type == MonsterType.boss && !isReaper);
   bool get showHpBar =>
-      type == MonsterType.brute || type == MonsterType.boss || isElite;
+      !isReaper &&
+      (type == MonsterType.brute || type == MonsterType.boss || isElite);
+  bool get _noKnock =>
+      type == MonsterType.boss || isStageBoss || isReaper;
 
   @override
   Future<void> onLoad() async {
@@ -75,16 +90,29 @@ class Monster extends PositionComponent
       if (_staticCd <= 0) canBeAttacked = true;
     }
 
-    // 넉백 적용 + 감쇠 (COMBAT_SYSTEM: ×(1−7dt))
     if (_kb.length2 > 4) {
       position += _kb * dt;
       _kb.scale(max(0, 1 - dt * 7));
     }
 
+    // 수명 만료 → 조용히 소멸 (킬 카운트/드랍 없음)
+    if (lifespan != null) {
+      lifespan = lifespan! - dt;
+      if (lifespan! <= 0) {
+        removeFromParent();
+        return;
+      }
+    }
+
+    // 스웜(돌격형): 추적 없이 고정 방향 직진
+    if (chargeDir != null) {
+      position += chargeDir! * speed * dt;
+      return;
+    }
+
     final to = game.player.position - position;
     final dist = to.length;
 
-    // 스피터는 사거리를 유지하고, 나머지는 직진 추적 (기존 웨이브 데이터)
     final keepRange = type == MonsterType.spitter ? 170.0 : 0.0;
     if (dist > keepRange && dist > 0.001) {
       position += to.normalized() * speed * dt;
@@ -115,9 +143,9 @@ class Monster extends PositionComponent
     }
   }
 
-  /// 투사체(dynamic) 직접 피해
   void takeDamage(double amount,
       {bool crit = false, Vector2? from, double knock = 0}) {
+    if (isReaper) amount = min(amount, 1); // 사신은 사실상 불사
     hp -= amount;
     _hitFlash = 0.08;
     _applyKnock(from, knock);
@@ -125,10 +153,10 @@ class Monster extends PositionComponent
     if (hp <= 0) _die();
   }
 
-  /// 설치형(static) 무기 피해 — 몹당 0.5초 쿨다운. 적용 여부를 반환(흡혈용).
   bool hitByStatic(double amount,
       {bool crit = false, Vector2? from, double knock = 0}) {
     if (!canBeAttacked) return false;
+    if (isReaper) amount = min(amount, 1);
     canBeAttacked = false;
     _staticCd = 0.5;
     hp -= amount;
@@ -140,19 +168,23 @@ class Monster extends PositionComponent
   }
 
   void _applyKnock(Vector2? from, double knock) {
-    if (knock <= 0 || type == MonsterType.boss) return;
+    if (knock <= 0 || _noKnock) return;
     final dir = position - (from ?? game.player.position);
     if (dir.length2 < 0.001) return;
     dir.normalize();
-    // 탱커는 넉백 저항
     _kb.add(dir * knock * (type == MonsterType.brute ? 0.4 : 1.0));
   }
 
+  bool _dead = false;
   void _die() {
-    for (var i = 0; i < gemCount; i++) {
-      final jitter = Vector2((game.rng.nextDouble() - 0.5) * 18,
-          (game.rng.nextDouble() - 0.5) * 18);
-      game.spawnGem(position + jitter, gemKind);
+    if (_dead) return;
+    _dead = true;
+    if (!isReaper && game.rng.nextDouble() < gemChance) {
+      for (var i = 0; i < gemCount; i++) {
+        final jitter = Vector2((game.rng.nextDouble() - 0.5) * 18,
+            (game.rng.nextDouble() - 0.5) * 18);
+        game.spawnGem(position + jitter, gemKind);
+      }
     }
     game.onMonsterKilled(this);
     game.add(DeathBurst(
@@ -167,7 +199,6 @@ class Monster extends PositionComponent
   void onCollision(
       Set<Vector2> intersectionPoints, PositionComponent other) {
     super.onCollision(intersectionPoints, other);
-    // VS 방식: 접촉 피해는 플레이어의 0.5초 무적이 게이트한다
     if (other is Player) {
       game.damagePlayer(contactDamage);
     }
@@ -177,9 +208,16 @@ class Monster extends PositionComponent
   void render(Canvas canvas) {
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
-    _sprite.render(canvas, _pixel);
-    if (isElite) {
-      // 엘리트 표식: 금색 링
+    if (isReaper) {
+      // 사신: 어두운 실루엣 (불길한 그림자)
+      _sprite.render(canvas, _pixel, tint: const Color(0xFF2A0A33));
+    } else {
+      _sprite.render(canvas, _pixel);
+      if (isStageBoss) {
+        _sprite.render(canvas, _pixel, tint: const Color(0x33FFCC66));
+      }
+    }
+    if (isElite && !isStageBoss) {
       canvas.drawCircle(
           Offset.zero,
           radius + 3,
@@ -188,7 +226,7 @@ class Monster extends PositionComponent
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2);
     }
-    if (_hitFlash > 0) {
+    if (_hitFlash > 0 && !isReaper) {
       _sprite.render(canvas, _pixel, tint: const Color(0xCCFFFFFF));
     }
     canvas.restore();
@@ -212,10 +250,21 @@ class _Cfg {
   final double radius;
 }
 
-_Cfg _config(MonsterType t) => switch (t) {
-      MonsterType.grunt => _Cfg(zombieSprite, 2.4, 13),
-      MonsterType.runner => _Cfg(runnerSprite, 2.0, 10),
-      MonsterType.brute => _Cfg(bruteSprite, 4.4, 24),
-      MonsterType.spitter => _Cfg(spitterSprite, 2.8, 14),
-      MonsterType.boss => _Cfg(bossSprite, 7.0, 46),
-    };
+_Cfg _config(MonsterType t, {bool stageBoss = false, bool reaper = false}) {
+  switch (t) {
+    case MonsterType.grunt:
+      return _Cfg(zombieSprite, 2.4, 13);
+    case MonsterType.runner:
+      return _Cfg(runnerSprite, 2.0, 10);
+    case MonsterType.brute:
+      return _Cfg(bruteSprite, 4.4, 24);
+    case MonsterType.spitter:
+      return _Cfg(spitterSprite, 2.8, 14);
+    case MonsterType.shade:
+      return _Cfg(shadeSprite, 3.0, 16);
+    case MonsterType.boss:
+      if (stageBoss) return _Cfg(bossSprite, 7.0, 46); // 25:00 거대 보스
+      if (reaper) return _Cfg(bossSprite, 5.0, 33); // 사신
+      return _Cfg(bossSprite, 3.6, 26); // 분보스
+  }
+}

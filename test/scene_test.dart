@@ -19,6 +19,7 @@ void main() {
       'hud',
       'levelup',
       'chest',
+      'clear',
       'gameover',
       'victory'
     ]) {
@@ -42,7 +43,17 @@ void main() {
     game.add(m(MonsterType.runner, center + Vector2(90, -50), 3, 90));
     game.add(m(MonsterType.spitter, center + Vector2(120, 40), 6, 40));
     game.add(m(MonsterType.brute, center + Vector2(-120, 50), 30, 30));
+    game.add(m(MonsterType.shade, center + Vector2(0, 110), 50, 60));
     game.add(m(MonsterType.boss, center + Vector2(0, -130), 1000, 30));
+    game.add(Monster(
+        position: center + Vector2(-170, -110),
+        type: MonsterType.boss,
+        maxHp: 99999,
+        speed: 120,
+        contactDamage: 99999,
+        gemKind: GemKind.big,
+        gemChance: 0,
+        isReaper: true));
     game.spawnGem(center + Vector2(-40, 30), GemKind.small);
     game.spawnGem(center + Vector2(40, 30), GemKind.mid);
     game.spawnGem(center + Vector2(0, 60), GemKind.big);

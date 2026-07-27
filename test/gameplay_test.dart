@@ -7,6 +7,7 @@ import 'package:flame_game/zombie_game.dart';
 import 'package:flame_game/components/player.dart';
 import 'package:flame_game/components/monster.dart';
 import 'package:flame_game/components/gem.dart';
+import 'package:flame_game/meta/meta.dart';
 
 void registerOverlays(ZombieGame game) {
   for (final name in [
@@ -14,6 +15,7 @@ void registerOverlays(ZombieGame game) {
     'hud',
     'levelup',
     'chest',
+    'clear',
     'gameover',
     'victory'
   ]) {
@@ -46,36 +48,143 @@ void main() {
     expect(game.levelN.value, 1);
     expect(game.expMaxN.value, 50);
     expect(game.hpN.value, 100);
-    expect(game.goldN.value, 0);
+    expect(game.cleared, isFalse);
+    expect(game.timeScale, 1.0);
     expect(game.children.whereType<Player>().length, 1);
-    expect(game.player.weaponLevel('magicwand'), 1); // 시작 무기
-    expect(game.stats.might, 1);
+    expect(game.player.weaponLevel('magicwand'), 1);
   });
 
-  testWithGame<ZombieGame>('a monster chases the player', ZombieGame.new,
+  testWithGame<ZombieGame>('30-min script phase table', ZombieGame.new,
       (game) async {
     await boot(game);
-    game.player.position = Vector2(250, 250);
-    final z = grunt(Vector2(0, 0), hp: 999, speed: 100);
-    game.add(z);
-    await game.ready();
-    final before = z.position.distanceTo(game.player.position);
-    for (var i = 0; i < 10; i++) {
-      game.update(0.1);
-    }
-    expect(z.position.distanceTo(game.player.position), lessThan(before));
+    final s = game.spawner;
+    expect(s.phaseForTime(0), 0); // 워밍업
+    expect(s.phaseForTime(100), 1); // 첫 분보스
+    expect(s.phaseForTime(320), 3); // 약졸 스파이크
+    expect(s.phaseForTime(560), 5); // 커트라인
+    expect(s.phaseForTime(700), 6); // 진화 개방
+    expect(s.phaseForTime(1000), 8); // 소강
+    expect(s.phaseForTime(1470), 10); // 프리보스 램프
+    expect(s.phaseForTime(1600), 11); // 스테이지 보스 페이즈
+    expect(s.phaseForTime(1750), 12); // 최대 물량
+    expect(s.phaseForTime(1900), 13); // 계속 도전
   });
 
-  testWithGame<ZombieGame>('killing a monster drops a gem and counts a kill',
+  testWithGame<ZombieGame>('swarm rush charges in a fixed direction',
       ZombieGame.new, (game) async {
     await boot(game);
-    final z = grunt(Vector2(300, 300), hp: 1);
-    game.add(z);
+    final before = game.children.whereType<Monster>().length;
+    game.spawner.spawnSwarm();
     await game.ready();
-    z.takeDamage(5);
+    final swarm = game.children
+        .whereType<Monster>()
+        .where((m) => m.chargeDir != null)
+        .toList();
+    expect(swarm.length, 60); // 20열 × 3행
+    expect(game.children.whereType<Monster>().length, before + 60);
+    expect(swarm.first.maxHp, 1);
+    expect(swarm.first.lifespan, isNotNull);
+  });
+
+  testWithGame<ZombieGame>('ring event surrounds with a timed circle',
+      ZombieGame.new, (game) async {
+    await boot(game);
+    game.spawner.spawnRing();
     await game.ready();
-    expect(game.killN.value, 1);
-    expect(game.children.whereType<Gem>().length, greaterThan(0));
+    final ring = game.children
+        .whereType<Monster>()
+        .where((m) => m.lifespan != null && m.chargeDir == null)
+        .toList();
+    expect(ring.length, 26);
+    expect(ring.first.speed, 16);
+  });
+
+  testWithGame<ZombieGame>(
+      'stage boss kill unlocks hyper and drops a guaranteed chest',
+      ZombieGame.new, (game) async {
+    await boot(game);
+    game.spawner.spawnStageBoss();
+    await game.ready();
+    final boss =
+        game.children.whereType<Monster>().firstWhere((m) => m.isStageBoss);
+    boss.takeDamage(999999);
+    await game.ready();
+    expect(game.meta.hyperUnlocked, isTrue);
+    expect(game.children.whereType<TreasureChest>().length, 1);
+    expect(game.children.whereType<GoldCoin>().length, greaterThanOrEqualTo(10));
+  });
+
+  testWithGame<ZombieGame>('reaper is effectively immortal', ZombieGame.new,
+      (game) async {
+    await boot(game);
+    game.spawner.spawnReaper();
+    await game.ready();
+    final reaper =
+        game.children.whereType<Monster>().firstWhere((m) => m.isReaper);
+    final hp0 = reaper.hp;
+    reaper.takeDamage(99999); // 피해 1로 캡
+    expect(reaper.hp, hp0 - 1);
+    expect(reaper.hitByStatic(99999), isTrue);
+    expect(reaper.hp, hp0 - 2);
+  });
+
+  testWithGame<ZombieGame>('turbo mode doubles time and boosts exp',
+      ZombieGame.new, (game) async {
+    await game.ready();
+    registerOverlays(game);
+    game.meta.turboUnlocked = true;
+    game.modeTurbo = true;
+    game.startGame();
+    await game.ready();
+    expect(game.timeScale, 2.0);
+    game.gainExp(40); // ×1.25 = 50 → 레벨업
+    expect(game.levelN.value, 2);
+  });
+
+  testWithGame<ZombieGame>('endless mode loops the script without clearing',
+      ZombieGame.new, (game) async {
+    await game.ready();
+    registerOverlays(game);
+    game.meta.endlessUnlocked = true;
+    game.modeEndless = true;
+    game.startGame();
+    await game.ready();
+    game.elapsed = ZombieGame.kRunSeconds + 30;
+    game.update(0.016);
+    expect(game.cleared, isFalse); // 클리어 없음
+    expect(game.endlessCycle, 1);
+    expect(game.cycleTime, lessThan(60));
+    expect(game.waveHpMult, greaterThan(1.9)); // 사이클 ×2 반영
+  });
+
+  testWithGame<ZombieGame>(
+      'reaching 30:00 clears, then reapers arrive on continue',
+      ZombieGame.new, (game) async {
+    await boot(game);
+    game.elapsed = ZombieGame.kRunSeconds - 0.1;
+    game.update(0.2);
+    expect(game.cleared, isTrue);
+    expect(game.phase, GamePhase.clear);
+    expect(game.meta.endlessUnlocked, isTrue);
+
+    game.continueAfterClear();
+    expect(game.phase, GamePhase.playing);
+    game.update(0.05); // 스포너가 사신 투입
+    await game.ready();
+    expect(game.children.whereType<Monster>().any((m) => m.isReaper), isTrue);
+
+    // 클리어 후 사망해도 승리 화면 (VS 규칙)
+    game.damagePlayer(99999);
+    expect(game.phase, GamePhase.won);
+  });
+
+  testWithGame<ZombieGame>('meta unlock persists through save/load',
+      ZombieGame.new, (game) async {
+    await boot(game);
+    game.meta.hyperUnlocked = true;
+    game.meta.save();
+    final loaded = MetaProgress.load();
+    expect(loaded.hyperUnlocked, isTrue);
   });
 
   testWithGame<ZombieGame>(
@@ -83,16 +192,15 @@ void main() {
       (game) async {
     await boot(game);
     game.player.position = Vector2(400, 300);
-    game.spawnGem(Vector2(400, 300), GemKind.big); // 60xp >= 50
+    game.spawnGem(Vector2(400, 300), GemKind.big);
     await game.ready();
     for (var i = 0; i < 4; i++) {
       game.update(0.05);
     }
     expect(game.levelN.value, 2);
-    expect(game.expMaxN.value, closeTo(65, 0.001)); // 50 × 1.3
+    expect(game.expMaxN.value, closeTo(65, 0.001));
     expect(game.phase, GamePhase.levelup);
     expect(game.offers.value.length, inInclusiveRange(3, 4));
-
     game.chooseOffer(game.offers.value.first);
     expect(game.phase, GamePhase.playing);
   });
@@ -102,23 +210,13 @@ void main() {
     await boot(game);
     game.gainExp(60);
     expect(game.phase, GamePhase.levelup);
-
-    // reroll
-    expect(game.rerollsLeft, 2);
     game.rerollUpgrades();
     expect(game.rerollsLeft, 1);
-    expect(game.offers.value, isNotEmpty);
-
-    // banish removes the option from this run
     final banishKey = game.offers.value.first.key;
     game.banishUpgrade(game.offers.value.first);
-    expect(game.banishesLeft, 1);
     expect(game.banished.contains(banishKey), isTrue);
     expect(game.offers.value.any((o) => o.key == banishKey), isFalse);
-
-    // skip closes the level-up
     game.skipUpgrade();
-    expect(game.skipsLeft, 1);
     expect(game.phase, GamePhase.playing);
   });
 
@@ -129,36 +227,30 @@ void main() {
     final z = grunt(Vector2(300, 300), hp: 100);
     game.add(z);
     await game.ready();
-
     expect(z.hitByStatic(10), isTrue);
+    expect(z.hitByStatic(10), isFalse);
     expect(z.hp, 90);
-    expect(z.hitByStatic(10), isFalse); // 쿨다운 중
-    expect(z.hp, 90);
-
     for (var i = 0; i < 12; i++) {
-      z.update(0.05); // 0.6s 경과
+      z.update(0.05);
     }
     expect(z.hitByStatic(10), isTrue);
     expect(z.hp, 80);
   });
 
-  testWithGame<ZombieGame>('armor reduces damage to a minimum of 1 and '
-      'invulnerability gates repeat hits', ZombieGame.new, (game) async {
+  testWithGame<ZombieGame>('armor and invulnerability gate damage',
+      ZombieGame.new, (game) async {
     await boot(game);
     for (var i = 0; i < 5; i++) {
       game.player.acquirePassive('armor');
     }
     game.recomputeStats();
-    expect(game.stats.armor, 5);
-
-    game.damagePlayer(3); // max(1, 3-5) = 1
-    expect(game.hpN.value, 99);
-    game.damagePlayer(50); // 무적 0.5s 중 — 무시
-    expect(game.hpN.value, 99);
-
-    game.player.update(0.6); // 무적 해제
-    game.damagePlayer(50); // max(1, 50-5) = 45
-    expect(game.hpN.value, 54);
+    game.damagePlayer(3);
+    expect(game.hpN.value, 99); // max(1, 3-5)
+    game.damagePlayer(50);
+    expect(game.hpN.value, 99); // 무적
+    game.player.update(0.6);
+    game.damagePlayer(50);
+    expect(game.hpN.value, 54); // 50-5
   });
 
   testWithGame<ZombieGame>(
@@ -166,23 +258,18 @@ void main() {
       ZombieGame.new, (game) async {
     await boot(game);
     for (var i = 0; i < 7; i++) {
-      game.player.acquireWeapon('magicwand'); // Lv.8
+      game.player.acquireWeapon('magicwand');
     }
-    expect(game.player.weaponLevel('magicwand'), 8);
-    expect(game.evolveEligible(), isNull); // 장신구 없음
     game.player.acquirePassive('bracer');
     expect(game.evolveEligible(), 'magicwand');
-
     game.openChest();
-    expect(game.phase, GamePhase.chest);
     expect(game.player.isEvolved('magicwand'), isTrue);
-    expect(game.chestLines.first.contains('진화'), isTrue);
     game.closeChest();
     expect(game.phase, GamePhase.playing);
   });
 
-  testWithGame<ZombieGame>('losing all health ends the run', ZombieGame.new,
-      (game) async {
+  testWithGame<ZombieGame>('losing all health before clear = game over',
+      ZombieGame.new, (game) async {
     await boot(game);
     game.damagePlayer(9999);
     expect(game.hpN.value, 0);

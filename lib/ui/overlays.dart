@@ -7,43 +7,140 @@ import '../stats.dart';
 String _mmss(int s) =>
     '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
 
-class StartOverlay extends StatelessWidget {
+class StartOverlay extends StatefulWidget {
   const StartOverlay({super.key, required this.game});
   final ZombieGame game;
+
+  @override
+  State<StartOverlay> createState() => _StartOverlayState();
+}
+
+class _StartOverlayState extends State<StartOverlay> {
+  ZombieGame get game => widget.game;
+
+  Widget _modeChip({
+    required String emoji,
+    required String name,
+    required String desc,
+    required bool unlocked,
+    required String unlockHint,
+    required bool active,
+    required VoidCallback toggle,
+  }) {
+    return Tooltip(
+      message: unlocked ? desc : '해금: $unlockHint',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: unlocked ? () => setState(toggle) : null,
+        child: Container(
+          width: 148,
+          margin: const EdgeInsets.symmetric(horizontal: 5),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: active ? const Color(0xFF33430f) : const Color(0xFF1b2330),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+                color: active
+                    ? const Color(0xFFFFC400)
+                    : const Color(0xFF3a4a63),
+                width: 2),
+          ),
+          child: Column(
+            children: [
+              Text(unlocked ? emoji : '🔒',
+                  style: const TextStyle(fontSize: 22)),
+              const SizedBox(height: 3),
+              Text(name,
+                  style: TextStyle(
+                      color: unlocked ? Colors.white : Colors.white38,
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 2),
+              Text(unlocked ? desc : unlockHint,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: unlocked ? Colors.white54 : Colors.white30,
+                      fontSize: 10)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Container(
       color: const Color(0xEE0d1117),
       alignment: Alignment.center,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('VAMPIRE SURVIVORS',
-              style: TextStyle(
-                  color: Color(0xFFFFC400),
-                  fontSize: 40,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 3)),
-          const SizedBox(height: 8),
-          const Text('CHAPTER 1',
-              style: TextStyle(
-                  color: Colors.white70, fontSize: 20, letterSpacing: 6)),
-          const SizedBox(height: 20),
-          const SizedBox(
-            width: 460,
-            child: Text(
-              'WASD / 방향키로 이동. 무기는 자동 공격합니다.\n'
-              '보석을 모아 레벨업 — 무기(8레벨)와 장신구를 조합하세요.\n'
-              '만렙 무기 + 대응 장신구 = 엘리트의 보물상자에서 진화!\n'
-              '2분 30초를 버티면 보스가 등장합니다.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white60, fontSize: 14, height: 1.5),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('VAMPIRE SURVIVORS',
+                style: TextStyle(
+                    color: Color(0xFFFFC400),
+                    fontSize: 40,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 3)),
+            const SizedBox(height: 8),
+            const Text('30분 생존전',
+                style: TextStyle(
+                    color: Colors.white70, fontSize: 20, letterSpacing: 6)),
+            const SizedBox(height: 18),
+            const SizedBox(
+              width: 500,
+              child: Text(
+                'WASD / 방향키로 이동. 무기는 자동 공격합니다.\n'
+                '무기(8레벨)+장신구 조합, 만렙+대응 장신구 = 보물상자에서 진화!\n'
+                '5분 약졸 스파이크 · 13/21분 포위 · 25분 스테이지 보스 · 28분 최대 물량\n'
+                '30분을 버티면 STAGE CLEAR — 그 뒤엔 사신이 온다.',
+                textAlign: TextAlign.center,
+                style:
+                    TextStyle(color: Colors.white60, fontSize: 14, height: 1.6),
+              ),
             ),
-          ),
-          const SizedBox(height: 28),
-          _BigButton(label: '게임 시작', onTap: game.startGame),
-        ],
+            const SizedBox(height: 20),
+            // 모드 토글 (해금제, 중첩 가능)
+            ValueListenableBuilder<int>(
+              valueListenable: game.metaVersion,
+              builder: (_, _, _) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _modeChip(
+                    emoji: '🔥',
+                    name: '하이퍼',
+                    desc: '적 강화 · 골드 +50%',
+                    unlocked: game.meta.hyperUnlocked,
+                    unlockHint: '25분 스테이지 보스 처치',
+                    active: game.modeHyper,
+                    toggle: () => game.modeHyper = !game.modeHyper,
+                  ),
+                  _modeChip(
+                    emoji: '⏩',
+                    name: '단축',
+                    desc: '2배속 · 경험치 +25%',
+                    unlocked: game.meta.turboUnlocked,
+                    unlockHint: '한 판에 레벨 30 도달',
+                    active: game.modeTurbo,
+                    toggle: () => game.modeTurbo = !game.modeTurbo,
+                  ),
+                  _modeChip(
+                    emoji: '♾️',
+                    name: '무한',
+                    desc: '사신 없음 · 각본 루프',
+                    unlocked: game.meta.endlessUnlocked,
+                    unlockHint: '30분 생존 클리어',
+                    active: game.modeEndless,
+                    toggle: () => game.modeEndless = !game.modeEndless,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            _BigButton(label: '게임 시작', onTap: game.startGame),
+          ],
+        ),
       ),
     );
   }
@@ -98,11 +195,17 @@ class Hud extends StatelessWidget {
               ValueListenableBuilder<int>(
                 valueListenable: game.timeN,
                 builder: (_, t, _) {
-                  final boss = t >= ZombieGame.chapterDuration.toInt();
+                  final danger = !game.modeEndless &&
+                      t >= ZombieGame.kRunSeconds.toInt() - 10;
+                  final modes = [
+                    if (game.modeHyper) '🔥',
+                    if (game.modeTurbo) '⏩',
+                    if (game.modeEndless) '♾️',
+                  ].join();
                   return Text(
-                    boss ? '⚔ BOSS' : _mmss(t),
+                    '${danger ? '☠ ' : ''}${_mmss(t)}${modes.isEmpty ? '' : '  $modes'}',
                     style: TextStyle(
-                        color: boss ? const Color(0xFFFF5252) : Colors.white,
+                        color: danger ? const Color(0xFFFF5252) : Colors.white,
                         fontSize: 22,
                         fontWeight: FontWeight.bold),
                   );
@@ -420,6 +523,63 @@ class ChestOverlay extends StatelessWidget {
   }
 }
 
+/// 30:00 도달 — 여기서 승리 or 사신 기록전 (VS STAGE CLEAR 팝업)
+class ClearOverlay extends StatelessWidget {
+  const ClearOverlay({super.key, required this.game});
+  final ZombieGame game;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xE60d1117),
+      alignment: Alignment.center,
+      child: Container(
+        width: 420,
+        padding: const EdgeInsets.all(26),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1b2330),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFFFD54F), width: 2),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('🏆 STAGE CLEAR!',
+                style: TextStyle(
+                    color: Color(0xFFFFD54F),
+                    fontSize: 30,
+                    fontWeight: FontWeight.w900)),
+            const SizedBox(height: 10),
+            const Text('30분 생존 달성! 보너스 🪙 +100',
+                style: TextStyle(color: Colors.white, fontSize: 15)),
+            if (game.endlessJustUnlocked)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text('🔓 무한 모드 해금!',
+                    style:
+                        TextStyle(color: Color(0xFF80CBC4), fontSize: 14)),
+              ),
+            const SizedBox(height: 20),
+            _BigButton(label: '여기서 승리', onTap: game.finishRun),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: game.continueAfterClear,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFF3a4a63)),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 30, vertical: 14),
+              ),
+              child: const Text('☠ 계속 도전 (사신이 몰려온다)',
+                  style: TextStyle(fontSize: 15)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class GameOverOverlay extends StatelessWidget {
   const GameOverOverlay({super.key, required this.game});
   final ZombieGame game;
@@ -440,7 +600,7 @@ class VictoryOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _EndScreen(
-        title: 'CHAPTER 1 CLEAR!',
+        title: '🏆 STAGE CLEAR!',
         titleColor: const Color(0xFFFFD54F),
         game: game);
   }
@@ -474,7 +634,23 @@ class _EndScreen extends StatelessWidget {
             style: const TextStyle(color: Colors.white, fontSize: 18),
           ),
           const SizedBox(height: 28),
-          _BigButton(label: '다시 하기', onTap: game.startGame),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _BigButton(label: '다시 하기', onTap: game.startGame),
+              const SizedBox(width: 12),
+              OutlinedButton(
+                onPressed: game.backToMenu,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xFF3a4a63)),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 30, vertical: 16),
+                ),
+                child: const Text('메뉴로', style: TextStyle(fontSize: 18)),
+              ),
+            ],
+          ),
         ],
       ),
     );

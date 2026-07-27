@@ -178,6 +178,15 @@ final bruteSprite = PixelSprite(_zombieRows, const {
   't': Color(0xFFCFD8DC),
 });
 
+/// Shade (mob5): strongest regular — violet recolor with cyan eyes.
+final shadeSprite = PixelSprite(_zombieRows, const {
+  'd': Color(0xFF4527A0),
+  'G': Color(0xFF7E57C2),
+  'e': Color(0xFF00E5FF),
+  'm': Color(0xFF311B92),
+  't': Color(0xFFEDE7F6),
+});
+
 // ---------------------------------------------------------------------------
 // Spitter: a floating purple blob with one big eye; fires projectiles.
 // ---------------------------------------------------------------------------
