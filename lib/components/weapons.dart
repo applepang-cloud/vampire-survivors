@@ -74,7 +74,7 @@ class MagicWandWeapon extends WeaponBase {
     for (var i = 0; i < n; i++) {
       final a = a0 + (i - (n - 1) / 2) * 0.18;
       final d = Vector2(cos(a), sin(a));
-      game.add(MagicBolt(
+      game.world.add(MagicBolt(
         position: game.player.position + d * 14,
         direction: d,
         spec: spec,
@@ -99,7 +99,7 @@ class FireWandWeapon extends WeaponBase {
       final target = game.randomEnemy();
       if (target == null) return;
       final d = (target.position - game.player.position).normalized();
-      game.add(Fireball(
+      game.world.add(Fireball(
         position: game.player.position + d * 14,
         direction: d,
         spec: spec,
@@ -121,7 +121,7 @@ class AxeWeapon extends WeaponBase {
       for (var i = 0; i < 8; i++) {
         final a = pi * 2 / 8 * i;
         final d = Vector2(cos(a), sin(a));
-        game.add(AxeProjectile(
+        game.world.add(AxeProjectile(
           position: game.player.position.clone(),
           velocity: d * 420 * game.stats.projSpeed,
           spec: spec,
@@ -136,7 +136,7 @@ class AxeWeapon extends WeaponBase {
             game.stats.projSpeed;
         final vy =
             (-360 - game.rng.nextDouble() * 90) * game.stats.projSpeed;
-        game.add(AxeProjectile(
+        game.world.add(AxeProjectile(
           position: game.player.position.clone(),
           velocity: Vector2(vx, vy),
           spec: spec,
@@ -156,7 +156,7 @@ class LightningWeapon extends WeaponBase {
   void fire() {
     final strikes = evolved ? count * 2 : count;
     _strike(strikes);
-    game.add(TimerComponent(
+    game.world.add(TimerComponent(
       period: 0.2,
       repeat: false,
       removeOnFinish: true,
@@ -175,12 +175,12 @@ class LightningWeapon extends WeaponBase {
       if (target == null) return;
       final pos = target.position.clone();
       // 강타 지점 주변의 모든 몹에 static 피해
-      for (final m in game.children.whereType<Monster>().toList()) {
+      for (final m in game.world.children.whereType<Monster>().toList()) {
         if (m.position.distanceTo(pos) <= radius + m.radius) {
           applyHit(game, m, spec, pos, isStatic: true);
         }
       }
-      game.add(LightningBolt(
+      game.world.add(LightningBolt(
         origin: Vector2(pos.x, pos.y - 70),
         targets: [pos],
         damage: spec.damage,
@@ -200,7 +200,7 @@ class WhipWeapon extends WeaponBase {
     if (count >= 2) dirs.addAll([Vector2(0, 1), Vector2(0, -1)]);
     if (count >= 3) dirs.addAll([Vector2(1, 1)..normalize(), Vector2(-1, -1)..normalize()]);
     for (final d in dirs) {
-      game.add(WhipSlash(direction: d, spec: spec, reach: 95 * scale));
+      game.world.add(WhipSlash(direction: d, spec: spec, reach: 95 * scale));
     }
     game.playSfx('shoot');
   }
@@ -239,7 +239,7 @@ class BibleWeapon extends WeaponBase {
     for (var i = 0; i < orbCount; i++) {
       final o = BibleOrbiter(this, i);
       _orbiters.add(o);
-      game.add(o);
+      game.world.add(o);
     }
   }
 }
@@ -266,7 +266,7 @@ class WhipSlash extends PositionComponent with HasGameReference<ZombieGame> {
       _applied = true;
       final center = game.player.position + direction * (reach * 0.62);
       final r = reach * 0.62;
-      for (final m in game.children.whereType<Monster>().toList()) {
+      for (final m in game.world.children.whereType<Monster>().toList()) {
         if (m.position.distanceTo(center) <= r + m.radius) {
           applyHit(game, m, spec, game.player.position, isStatic: true);
         }
@@ -317,7 +317,7 @@ class BibleOrbiter extends PositionComponent
       knock: kWeaponKnock['bible']!,
     );
     final hitR = 12 * weapon.orbScale;
-    for (final m in game.children.whereType<Monster>().toList()) {
+    for (final m in game.world.children.whereType<Monster>().toList()) {
       if (m.position.distanceTo(position) <= hitR + m.radius) {
         applyHit(game, m, spec, position, isStatic: true);
       }

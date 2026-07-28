@@ -133,6 +133,57 @@ final playerSideStride = PixelSprite(
 final playerWalkFrames = [playerSideIdle, playerSideStride];
 
 // ---------------------------------------------------------------------------
+// Female heroine, side view facing RIGHT — palette-parameterized so each
+// playable girl gets her own hair/outfit colors in battle.
+// h=hair f=skin t=top s=skirt k=shoes
+// ---------------------------------------------------------------------------
+const _girlUpper = [
+  '..hhhhh....',
+  '.hhhhhhh...',
+  '.hhffffh...',
+  '.hhffffh...',
+  '.hhfff.hh..',
+  '.httttt.h..',
+  '.htttttth..',
+  '..ttttt.h..',
+  '..ssssss...',
+  '.sssssss...',
+  '.sssssss...',
+];
+
+const _girlLegsIdle = [
+  '...f.f.....',
+  '...f.f.....',
+  '...k.k.....',
+];
+
+const _girlLegsStride = [
+  '..f...f....',
+  '..f...f....',
+  '..k...k....',
+];
+
+/// Builds the two walk frames (idle/stride) for a girl's color scheme.
+List<PixelSprite> makeGirlFrames({
+  required Color hair,
+  required Color top,
+  required Color skirt,
+  required Color shoes,
+}) {
+  final palette = <String, Color>{
+    'h': hair,
+    'f': const Color(0xFFFFCC9C), // skin
+    't': top,
+    's': skirt,
+    'k': shoes,
+  };
+  return [
+    PixelSprite(const [..._girlUpper, ..._girlLegsIdle], palette),
+    PixelSprite(const [..._girlUpper, ..._girlLegsStride], palette),
+  ];
+}
+
+// ---------------------------------------------------------------------------
 // Monster: a fanged green creature with horns and claws, facing north.
 // ---------------------------------------------------------------------------
 const _zombiePalette = <String, Color>{

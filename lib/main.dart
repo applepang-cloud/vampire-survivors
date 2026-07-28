@@ -22,6 +22,7 @@ class GameApp extends StatelessWidget {
           gameFactory: ZombieGame.new,
           overlayBuilderMap: {
             'start': (context, game) => StartOverlay(game: game),
+            'select': (context, game) => SelectOverlay(game: game),
             'hud': (context, game) => Hud(game: game),
             'levelup': (context, game) => LevelUpOverlay(game: game),
             'chest': (context, game) => ChestOverlay(game: game),

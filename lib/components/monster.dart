@@ -110,6 +110,16 @@ class Monster extends PositionComponent
       return;
     }
 
+    // 너무 멀어진 몹은 스폰 링으로 재배치 (VS 리포지셔닝 — 무한 맵 대응)
+    if (!isReaper && !isStageBoss && lifespan == null) {
+      final ring = game.spawnRingRadius;
+      if (position.distanceToSquared(game.player.position) >
+          ring * ring * 2.6) {
+        final a = game.rng.nextDouble() * pi * 2;
+        position = game.player.position + Vector2(cos(a), sin(a)) * ring;
+      }
+    }
+
     final to = game.player.position - position;
     final dist = to.length;
 
@@ -132,13 +142,13 @@ class Monster extends PositionComponent
     if (type == MonsterType.boss) {
       for (var i = -2; i <= 2; i++) {
         final a = atan2(dir.y, dir.x) + i * 0.22;
-        game.add(AcidShot(
+        game.world.add(AcidShot(
             position: position.clone(),
             direction: Vector2(cos(a), sin(a)),
             damage: 14));
       }
     } else {
-      game.add(
+      game.world.add(
           AcidShot(position: position.clone(), direction: dir, damage: 9));
     }
   }
@@ -187,7 +197,7 @@ class Monster extends PositionComponent
       }
     }
     game.onMonsterKilled(this);
-    game.add(DeathBurst(
+    game.world.add(DeathBurst(
         position: position.clone(),
         color: type == MonsterType.boss
             ? const Color(0xFFFF8A80)

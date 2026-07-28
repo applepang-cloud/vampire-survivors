@@ -10,8 +10,9 @@ import 'hit.dart';
 import 'monster.dart';
 import 'player.dart';
 
-bool offscreen(Vector2 p, ZombieGame game, [double m = 80]) =>
-    p.x < -m || p.y < -m || p.x > game.size.x + m || p.y > game.size.y + m;
+/// 무한 맵: 플레이어에서 충분히 멀어진 투사체는 정리한다.
+bool offscreen(Vector2 p, ZombieGame game, [double m = 0]) =>
+    p.distanceToSquared(game.player.position) > (1100 + m) * (1100 + m);
 
 /// 마법봉 탄환 — 최근접 조준 dynamic. 관통은 진화(천 개의 칼날)에서.
 class MagicBolt extends PositionComponent

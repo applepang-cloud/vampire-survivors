@@ -6,6 +6,7 @@ void main() {
   testWidgets('App boots with the start overlay', (WidgetTester tester) async {
     await tester.pumpWidget(const GameApp());
     await tester.pump();
-    expect(find.text('게임 시작'), findsOneWidget);
+    expect(find.text('대원 선택'), findsOneWidget);
+    expect(find.text('VAMPIRE SURVIVORS'), findsOneWidget);
   });
 }

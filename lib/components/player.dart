@@ -6,20 +6,28 @@ import 'package:flutter/services.dart';
 import '../zombie_game.dart';
 import '../pixel_art.dart';
 import '../stats.dart';
+import '../characters.dart';
 import 'weapons.dart';
 
-/// 플레이어: VS 곱연산 스탯(무적/방어/재생/이속/자석)을 보유하고
-/// 무기·장신구 인벤토리를 든다. 조작은 이동뿐.
+/// 플레이어: 선택한 여캐릭터의 외모(픽셀 팔레트)로 싸운다.
+/// VS 곱연산 스탯(무적/방어/재생/이속/자석) 보유, 조작은 이동뿐.
 class Player extends PositionComponent
     with HasGameReference<ZombieGame>, CollisionCallbacks {
-  Player()
-      : super(
+  Player({required GirlDef girl})
+      : frames = makeGirlFrames(
+            hair: girl.hair,
+            top: girl.top,
+            skirt: girl.skirt,
+            shoes: girl.shoes),
+        super(
           size: Vector2.all(28),
           anchor: Anchor.center,
           priority: 10,
         );
 
-  static const double _pixel = 2.8;
+  final List<PixelSprite> frames; // [idle, stride]
+
+  static const double _pixel = 2.6;
   static const double baseSpeed = 180; // VS 원작 3px/frame ≈ 180/s
 
   double _animT = 0; // walk-cycle timer
@@ -80,9 +88,7 @@ class Player extends PositionComponent
     if (_moving) {
       dir.normalize();
       lastMoveDir.setFrom(dir);
-      position += dir * moveSpeed * dt;
-      position.x = position.x.clamp(14, game.size.x - 14);
-      position.y = position.y.clamp(14, game.size.y - 14);
+      position += dir * moveSpeed * dt; // 무한 맵 — 경계 없음, 카메라가 따라온다
       _animT += dt;
     } else {
       _animT = 0;
@@ -133,10 +139,9 @@ class Player extends PositionComponent
 
   @override
   void render(Canvas canvas) {
-    final frame = _moving
-        ? playerWalkFrames[(_animT / 0.14).floor() % playerWalkFrames.length]
-        : playerSideIdle;
-    final bob = (_moving && frame == playerSideStride) ? -2.0 : 0.0;
+    final frame =
+        _moving ? frames[(_animT / 0.14).floor() % frames.length] : frames[0];
+    final bob = (_moving && frame == frames[1]) ? -2.0 : 0.0;
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2 + bob);
     if (facingLeft) canvas.scale(-1, 1);

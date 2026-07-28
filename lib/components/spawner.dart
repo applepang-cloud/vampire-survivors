@@ -112,28 +112,30 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
 
   List<SpawnRule> _rulesForPhase(int phase) {
     switch (phase) {
+      // 초반(~9:00)은 원본 각본보다 스폰을 완화 — 빌드가 서기 전에
+      // 압사당하지 않도록 (레벨업 여유 확보)
       case 0: // 0:00~1:00 워밍업
-        return [SpawnRule(MonsterType.grunt, 0.45, 0.9)];
+        return [SpawnRule(MonsterType.grunt, 1.0, 0.9)];
       case 1: // 1:00~3:00 첫 분보스 + 램프업
         return [
-          SpawnRule(MonsterType.grunt, 0.30, 0.9),
-          SpawnRule(MonsterType.runner, 0.60, 0.8),
+          SpawnRule(MonsterType.grunt, 0.60, 0.9),
+          SpawnRule(MonsterType.runner, 1.10, 0.8),
           SpawnRule(MonsterType.boss, 9999, 0.5, immediate: true),
         ];
       case 2: // 3:00~5:00 상승
         return [
-          SpawnRule(MonsterType.runner, 0.35, 0.8),
-          SpawnRule(MonsterType.spitter, 0.70, 0.7),
+          SpawnRule(MonsterType.runner, 0.60, 0.8),
+          SpawnRule(MonsterType.spitter, 1.20, 0.7),
         ];
-      case 3: // 5:00~5:40 ★약졸 스파이크
+      case 3: // 5:00~5:40 ★약졸 스파이크 (완화판)
         return [
-          SpawnRule(MonsterType.grunt, 0.07, 0.8),
-          SpawnRule(MonsterType.runner, 0.12, 0.7),
+          SpawnRule(MonsterType.grunt, 0.12, 0.8),
+          SpawnRule(MonsterType.runner, 0.20, 0.7),
         ];
       case 4: // 5:40~9:00 본 게임 + 6:00 분보스
         return [
-          SpawnRule(MonsterType.spitter, 0.35, 0.7),
-          SpawnRule(MonsterType.brute, 0.70, 0.6),
+          SpawnRule(MonsterType.spitter, 0.50, 0.7),
+          SpawnRule(MonsterType.brute, 0.90, 0.6),
           SpawnRule(MonsterType.boss, 9999, 0.5, immediate: true),
         ];
       case 5: // 9:00~10:00 ★커트라인(튼튼몹)
@@ -241,8 +243,8 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
       }
     }
 
-    // ── 스웜 러시: 2:00부터 45초마다 (사신 직전 10초 제외)
-    if (tc >= 120 && tc < 1790) {
+    // ── 스웜 러시: 3:00부터 45초마다 (초반 완화, 사신 직전 10초 제외)
+    if (tc >= 180 && tc < 1790) {
       _swarmTimer += dt;
       if (_swarmTimer >= 45) {
         _swarmTimer = 0;
@@ -292,7 +294,7 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         final off = perp * ((c - (cols - 1) / 2) * 55.0) - dir * (r * 70.0);
-        game.add(Monster(
+        game.world.add(Monster(
           position: origin + off,
           type: MonsterType.grunt,
           maxHp: 1,
@@ -314,7 +316,7 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
     final hp = 40 * game.waveHpMult * 5;
     for (var i = 0; i < count; i++) {
       final a = pi * 2 * i / count;
-      game.add(Monster(
+      game.world.add(Monster(
         position: game.player.position + Vector2(cos(a), sin(a)) * radius,
         type: MonsterType.brute,
         maxHp: hp,
@@ -331,7 +333,7 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
   /// 25:00 스테이지 보스 — 처치 시 확정 상자 + 하이퍼 해금
   void spawnStageBoss() {
     final a = game.rng.nextDouble() * pi * 2;
-    game.add(Monster(
+    game.world.add(Monster(
       position: game.player.position +
           Vector2(cos(a), sin(a)) * (spawnRadius * 0.8),
       type: MonsterType.boss,
@@ -348,7 +350,7 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
 
   void spawnReaper() {
     final a = game.rng.nextDouble() * pi * 2;
-    game.add(Monster(
+    game.world.add(Monster(
       position:
           game.player.position + Vector2(cos(a), sin(a)) * spawnRadius,
       type: MonsterType.boss,
@@ -363,6 +365,6 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
   }
 
   void _spawn(MonsterType t, double gemChance) {
-    game.add(_make(t, game.edgeSpawn(), gemChance));
+    game.world.add(_make(t, game.ringSpawn(), gemChance));
   }
 }

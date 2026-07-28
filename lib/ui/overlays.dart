@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../zombie_game.dart';
 import '../skills.dart';
 import '../stats.dart';
+import '../characters.dart';
 
 String _mmss(int s) =>
     '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
@@ -138,7 +139,178 @@ class _StartOverlayState extends State<StartOverlay> {
               ),
             ),
             const SizedBox(height: 24),
-            _BigButton(label: '게임 시작', onTap: game.startGame),
+            _BigButton(label: '대원 선택', onTap: game.openSelect),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 캐릭터 선택 — 초상 카드 5장, 선택 시 대사, 출격.
+class SelectOverlay extends StatefulWidget {
+  const SelectOverlay({super.key, required this.game});
+  final ZombieGame game;
+
+  @override
+  State<SelectOverlay> createState() => _SelectOverlayState();
+}
+
+class _SelectOverlayState extends State<SelectOverlay> {
+  ZombieGame get game => widget.game;
+  late GirlDef _picked = game.selectedGirl;
+  int _lineIdx = 0;
+
+  void _pick(GirlDef g) {
+    setState(() {
+      if (_picked.id == g.id) {
+        // 같은 캐릭터를 다시 탭하면 다음 대사
+        _lineIdx = (_lineIdx + 1) % g.introLines.length;
+      } else {
+        _picked = g;
+        _lineIdx = 0;
+      }
+      game.selectedGirl = _picked;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final weapon = kWeaponById[_picked.weaponId]!;
+    return Container(
+      color: const Color(0xF20d1117),
+      alignment: Alignment.center,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('대원 선택',
+                style: TextStyle(
+                    color: Color(0xFFFFC400),
+                    fontSize: 30,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 4)),
+            const SizedBox(height: 16),
+            // 초상 카드 5장
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final g in kGirls)
+                  GestureDetector(
+                    onTap: () => _pick(g),
+                    child: Container(
+                      width: 108,
+                      margin: const EdgeInsets.symmetric(horizontal: 5),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: _picked.id == g.id
+                                ? const Color(0xFFFFC400)
+                                : const Color(0xFF3a4a63),
+                            width: _picked.id == g.id ? 3 : 2),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Column(
+                          children: [
+                            Image.asset(g.portrait,
+                                width: 108,
+                                height: 150,
+                                fit: BoxFit.cover,
+                                alignment: Alignment.topCenter),
+                            Container(
+                              width: double.infinity,
+                              color: const Color(0xFF1b2330),
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 4),
+                              child: Column(
+                                children: [
+                                  Text(g.name,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.bold)),
+                                  Text(
+                                      kWeaponById[g.weaponId]!.emoji +
+                                          kWeaponById[g.weaponId]!.name,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                          color: Colors.white54,
+                                          fontSize: 11)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            // 선택된 캐릭터 대사 말풍선
+            Container(
+              width: 520,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1b2330),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFF3a4a63)),
+              ),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.asset(_picked.portrait,
+                        width: 52,
+                        height: 52,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.topCenter),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${_picked.name} · ${_picked.title}',
+                            style: const TextStyle(
+                                color: Color(0xFFFFD54F),
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 3),
+                        Text('"${_picked.introLines[_lineIdx]}"',
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 15)),
+                        const SizedBox(height: 3),
+                        Text('시작 무기: ${weapon.emoji} ${weapon.name} — ${weapon.desc}',
+                            style: const TextStyle(
+                                color: Colors.white54, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _BigButton(label: '출격!', onTap: game.startGame),
+                const SizedBox(width: 12),
+                OutlinedButton(
+                  onPressed: game.backToStart,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0xFF3a4a63)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 26, vertical: 16),
+                  ),
+                  child: const Text('뒤로', style: TextStyle(fontSize: 17)),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -365,7 +537,37 @@ class LevelUpOverlay extends StatelessWidget {
                     fontSize: 34,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 2)),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
+            // 캐릭터 대사 말풍선
+            Container(
+              width: 400,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF232f42),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Row(
+                children: [
+                  ClipOval(
+                    child: Image.asset(game.selectedGirl.portrait,
+                        width: 40,
+                        height: 40,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.topCenter),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '${game.selectedGirl.name}: "${game.levelupLine}"',
+                      style: const TextStyle(
+                          color: Colors.white, fontSize: 14),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
             for (final o in offers) _OfferCard(offer: o, game: game),
             const SizedBox(height: 14),
             // 새로고침 / 건너뛰기 (VS RNG 통제 소모품)
@@ -615,6 +817,8 @@ class _EndScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final won = title.contains('CLEAR');
+    final girl = game.selectedGirl;
     return Container(
       color: const Color(0xEE0d1117),
       alignment: Alignment.center,
@@ -627,7 +831,26 @@ class _EndScreen extends StatelessWidget {
                   fontSize: 42,
                   fontWeight: FontWeight.w900,
                   letterSpacing: 2)),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+          // 캐릭터 대사
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipOval(
+                child: Image.asset(girl.portrait,
+                    width: 52,
+                    height: 52,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.topCenter),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '${girl.name}: "${won ? girl.victoryLine : girl.defeatLine}"',
+                style: const TextStyle(color: Colors.white70, fontSize: 16),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
           Text(
             'LV ${game.levelN.value}   ·   처치 ${game.killN.value}   ·   '
             '🪙 ${game.goldN.value}   ·   생존 ${_mmss(game.timeN.value)}',

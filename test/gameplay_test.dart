@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flame_game/zombie_game.dart';
+import 'package:flame_game/characters.dart';
 import 'package:flame_game/components/player.dart';
 import 'package:flame_game/components/monster.dart';
 import 'package:flame_game/components/gem.dart';
@@ -12,6 +13,7 @@ import 'package:flame_game/meta/meta.dart';
 void registerOverlays(ZombieGame game) {
   for (final name in [
     'start',
+    'select',
     'hud',
     'levelup',
     'chest',
@@ -50,8 +52,25 @@ void main() {
     expect(game.hpN.value, 100);
     expect(game.cleared, isFalse);
     expect(game.timeScale, 1.0);
-    expect(game.children.whereType<Player>().length, 1);
-    expect(game.player.weaponLevel('magicwand'), 1);
+    expect(game.world.children.whereType<Player>().length, 1);
+    // 선택된 캐릭터의 시작 무기 1개
+    expect(game.player.weaponLevel(game.selectedGirl.weaponId), 1);
+  });
+
+  testWithGame<ZombieGame>('each girl starts with her own weapon',
+      ZombieGame.new, (game) async {
+    await game.ready();
+    registerOverlays(game);
+    for (final g in kGirls) {
+      game.selectedGirl = g;
+      game.startGame();
+      await game.ready();
+      expect(game.player.weaponLevel(g.weaponId), 1,
+          reason: '${g.name} should start with ${g.weaponId}');
+      expect(game.player.weapons.length, 1);
+      expect(game.player.frames.length, 2); // 캐릭터별 걷기 프레임
+      expect(game.selectedGirl.levelupLines, isNotEmpty);
+    }
   });
 
   testWithGame<ZombieGame>('30-min script phase table', ZombieGame.new,
@@ -73,15 +92,15 @@ void main() {
   testWithGame<ZombieGame>('swarm rush charges in a fixed direction',
       ZombieGame.new, (game) async {
     await boot(game);
-    final before = game.children.whereType<Monster>().length;
+    final before = game.world.children.whereType<Monster>().length;
     game.spawner.spawnSwarm();
     await game.ready();
-    final swarm = game.children
+    final swarm = game.world.children
         .whereType<Monster>()
         .where((m) => m.chargeDir != null)
         .toList();
     expect(swarm.length, 60); // 20열 × 3행
-    expect(game.children.whereType<Monster>().length, before + 60);
+    expect(game.world.children.whereType<Monster>().length, before + 60);
     expect(swarm.first.maxHp, 1);
     expect(swarm.first.lifespan, isNotNull);
   });
@@ -91,7 +110,7 @@ void main() {
     await boot(game);
     game.spawner.spawnRing();
     await game.ready();
-    final ring = game.children
+    final ring = game.world.children
         .whereType<Monster>()
         .where((m) => m.lifespan != null && m.chargeDir == null)
         .toList();
@@ -106,12 +125,12 @@ void main() {
     game.spawner.spawnStageBoss();
     await game.ready();
     final boss =
-        game.children.whereType<Monster>().firstWhere((m) => m.isStageBoss);
+        game.world.children.whereType<Monster>().firstWhere((m) => m.isStageBoss);
     boss.takeDamage(999999);
     await game.ready();
     expect(game.meta.hyperUnlocked, isTrue);
-    expect(game.children.whereType<TreasureChest>().length, 1);
-    expect(game.children.whereType<GoldCoin>().length, greaterThanOrEqualTo(10));
+    expect(game.world.children.whereType<TreasureChest>().length, 1);
+    expect(game.world.children.whereType<GoldCoin>().length, greaterThanOrEqualTo(10));
   });
 
   testWithGame<ZombieGame>('reaper is effectively immortal', ZombieGame.new,
@@ -120,7 +139,7 @@ void main() {
     game.spawner.spawnReaper();
     await game.ready();
     final reaper =
-        game.children.whereType<Monster>().firstWhere((m) => m.isReaper);
+        game.world.children.whereType<Monster>().firstWhere((m) => m.isReaper);
     final hp0 = reaper.hp;
     reaper.takeDamage(99999); // 피해 1로 캡
     expect(reaper.hp, hp0 - 1);
@@ -171,7 +190,7 @@ void main() {
     expect(game.phase, GamePhase.playing);
     game.update(0.05); // 스포너가 사신 투입
     await game.ready();
-    expect(game.children.whereType<Monster>().any((m) => m.isReaper), isTrue);
+    expect(game.world.children.whereType<Monster>().any((m) => m.isReaper), isTrue);
 
     // 클리어 후 사망해도 승리 화면 (VS 규칙)
     game.damagePlayer(99999);
@@ -225,7 +244,7 @@ void main() {
       (game) async {
     await boot(game);
     final z = grunt(Vector2(300, 300), hp: 100);
-    game.add(z);
+    game.world.add(z);
     await game.ready();
     expect(z.hitByStatic(10), isTrue);
     expect(z.hitByStatic(10), isFalse);
@@ -256,9 +275,13 @@ void main() {
   testWithGame<ZombieGame>(
       'max-level weapon + matching passive evolves from a chest',
       ZombieGame.new, (game) async {
-    await boot(game);
+    await game.ready();
+    registerOverlays(game);
+    game.selectedGirl = kGirlById['hana']!; // 시작 무기: 마법봉
+    game.startGame();
+    await game.ready();
     for (var i = 0; i < 7; i++) {
-      game.player.acquireWeapon('magicwand');
+      game.player.acquireWeapon('magicwand'); // Lv.1 → Lv.8
     }
     game.player.acquirePassive('bracer');
     expect(game.evolveEligible(), 'magicwand');

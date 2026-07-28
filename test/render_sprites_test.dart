@@ -5,6 +5,7 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flame_game/pixel_art.dart';
+import 'package:flame_game/characters.dart';
 
 Future<void> dump(
   PixelSprite sprite,
@@ -61,6 +62,16 @@ void main() {
   test('dump sprite previews', () async {
     await dump(playerSprite, 'test/preview_player.png');
     await dump(zombieSprite, 'test/preview_zombie.png');
+    // 여캐릭터 5명 걷기 프레임 시트
+    final girlItems = <(String, PixelSprite, double)>[];
+    for (final g in kGirls) {
+      final frames = makeGirlFrames(
+          hair: g.hair, top: g.top, skirt: g.skirt, shoes: g.shoes);
+      girlItems.add(('${g.name}-idle', frames[0], 6));
+      girlItems.add(('${g.name}-walk', frames[1], 6));
+    }
+    await sheet(girlItems, 'test/preview_girls.png');
+
     await sheet([
       ('topdown', playerSprite, 5),
       ('walk-idle', playerSideIdle, 7),
