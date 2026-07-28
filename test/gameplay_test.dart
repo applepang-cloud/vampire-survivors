@@ -14,6 +14,7 @@ void registerOverlays(ZombieGame game) {
   for (final name in [
     'start',
     'select',
+    'story',
     'hud',
     'levelup',
     'chest',
@@ -72,6 +73,61 @@ void main() {
       expect(game.player.frames.length, 2); // 캐릭터별 걷기 프레임
       expect(game.selectedGirl.levelupLines, isNotEmpty);
     }
+  });
+
+  testWithGame<ZombieGame>('every girl has a unique 2-choice story',
+      ZombieGame.new, (game) async {
+    await game.ready();
+    final seenLines = <String>{};
+    for (final g in kGirls) {
+      expect(g.story, isNotEmpty, reason: '${g.name} 스토리 없음');
+      final choices = g.story.where((b) => b.isChoice).toList();
+      expect(choices.length, greaterThanOrEqualTo(2),
+          reason: '${g.name} 2지선다 부족');
+      for (final c in choices) {
+        expect(c.choices!.length, 2); // 정확히 2지선다
+        for (final ch in c.choices!) {
+          expect(ch.reply, isNotEmpty);
+        }
+      }
+      // 캐릭터마다 다른 대화인지 (첫 대사가 서로 달라야 함)
+      expect(seenLines.add(g.story.first.line!), isTrue,
+          reason: '${g.name} 첫 대사가 다른 캐릭터와 중복');
+      // 전투 이벤트 대사 4종
+      for (final k in ['swarm', 'ring', 'boss', 'reaper']) {
+        expect(g.eventLines[k], isNotEmpty, reason: '${g.name} $k 대사 없음');
+      }
+    }
+  });
+
+  testWithGame<ZombieGame>(
+      'weapons are twice as likely while fewer than 3 are owned',
+      ZombieGame.new, (game) async {
+    await boot(game); // 무기 1종 보유
+    var fewWeapon = 0, fewTotal = 0;
+    for (var i = 0; i < 400; i++) {
+      for (final o in game.buildOptions()) {
+        fewTotal++;
+        if (o.isWeapon) fewWeapon++;
+      }
+    }
+    // 무기 3종 보유 상태로 만들고 다시 샘플
+    game.player.acquireWeapon('axe');
+    game.player.acquireWeapon('bible');
+    var manyWeapon = 0, manyTotal = 0;
+    for (var i = 0; i < 400; i++) {
+      for (final o in game.buildOptions()) {
+        manyTotal++;
+        if (o.isWeapon) manyWeapon++;
+      }
+    }
+    final fewRatio = fewWeapon / fewTotal;
+    final manyRatio = manyWeapon / manyTotal;
+    // 가중 2배: 10/24≈42% vs 5/19≈26%
+    expect(fewRatio, greaterThan(manyRatio + 0.08),
+        reason: '무기 3종 미만에서 무기 등장률이 더 높아야 함 '
+            '(few=$fewRatio, many=$manyRatio)');
+    expect(fewRatio, greaterThan(0.35));
   });
 
   testWithGame<ZombieGame>('monsters spawn naturally and reach the player',

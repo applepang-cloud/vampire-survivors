@@ -103,7 +103,7 @@ class ZombieGame extends FlameGame
     world.add(GridBackground());
   }
 
-  // ---- 화면 흐름: start → select → play ----
+  // ---- 화면 흐름: start → select → story(VN 대화) → play ----
   void openSelect() {
     overlays.remove('start');
     phase = GamePhase.select;
@@ -114,6 +114,32 @@ class ZombieGame extends FlameGame
     overlays.remove('select');
     phase = GamePhase.menu;
     overlays.add('start');
+  }
+
+  /// 출격 전 VN 대화 (스토리가 없으면 바로 시작)
+  void openStory() {
+    if (selectedGirl.story.isEmpty) {
+      startGame();
+      return;
+    }
+    overlays.remove('select');
+    overlays.add('story');
+  }
+
+  void backToSelect() {
+    overlays.remove('story');
+    overlays.add('select');
+  }
+
+  /// 전투 이벤트 캐릭터 대사 (스웜/포위/보스/사신) — 배너 + 음성
+  void girlEvent(String key, [String? fallback]) {
+    final line = selectedGirl.eventLines[key];
+    if (line != null) {
+      showBanner('${selectedGirl.name}: $line', 4);
+      GameAudio.speak(line);
+    } else if (fallback != null) {
+      showBanner(fallback, 4);
+    }
   }
 
   /// 런의 월드/로직 컴포넌트 정리 (배경 제외)
@@ -233,6 +259,7 @@ class ZombieGame extends FlameGame
 
   // ---------------------------------------------------------------- economy
   void playSfx(String name) => GameAudio.sfx(name);
+  void speakLine(String text) => GameAudio.speak(text);
 
   void spawnGem(Vector2 position, GemKind kind) =>
       world.add(Gem(position: position, kind: kind));
@@ -278,7 +305,7 @@ class ZombieGame extends FlameGame
     }
     expN.value -= expMaxN.value;
     expMaxN.value *= 1.3;
-    offers.value = _buildOptions();
+    offers.value = buildOptions();
     levelupLine = selectedGirl
         .levelupLines[rng.nextInt(selectedGirl.levelupLines.length)];
     _leveling = true;
@@ -308,7 +335,7 @@ class ZombieGame extends FlameGame
   void rerollUpgrades() {
     if (rerollsLeft <= 0) return;
     rerollsLeft--;
-    offers.value = _buildOptions();
+    offers.value = buildOptions();
   }
 
   void skipUpgrade() {
@@ -331,7 +358,7 @@ class ZombieGame extends FlameGame
 
   double get fourthChance => (0.05 + (stats.luck - 1.0) * 0.5).clamp(0.0, 0.6);
 
-  List<LevelUpOffer> _buildOptions() {
+  List<LevelUpOffer> buildOptions() {
     final pool = <LevelUpOffer>[];
 
     for (final w in kWeapons) {
@@ -405,9 +432,26 @@ class ZombieGame extends FlameGame
       ];
     }
 
-    pool.shuffle(rng);
+    // 보유 무기가 3종 미만이면 공격 스킬(무기) 등장 확률 2배 가중
+    final weaponWeight = player.weapons.length < 3 ? 2.0 : 1.0;
     final n = rng.nextDouble() < fourthChance ? 4 : 3;
-    return pool.take(n).toList();
+    final candidates = [...pool];
+    final weights = [
+      for (final o in candidates) o.isWeapon ? weaponWeight : 1.0
+    ];
+    final picked = <LevelUpOffer>[];
+    while (picked.length < n && candidates.isNotEmpty) {
+      final total = weights.fold(0.0, (a, b) => a + b);
+      var roll = rng.nextDouble() * total;
+      var idx = 0;
+      for (; idx < candidates.length - 1; idx++) {
+        roll -= weights[idx];
+        if (roll <= 0) break;
+      }
+      picked.add(candidates.removeAt(idx));
+      weights.removeAt(idx);
+    }
+    return picked;
   }
 
   void recomputeStats() {

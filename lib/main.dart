@@ -23,6 +23,7 @@ class GameApp extends StatelessWidget {
           overlayBuilderMap: {
             'start': (context, game) => StartOverlay(game: game),
             'select': (context, game) => SelectOverlay(game: game),
+            'story': (context, game) => StoryOverlay(game: game),
             'hud': (context, game) => Hud(game: game),
             'levelup': (context, game) => LevelUpOverlay(game: game),
             'chest': (context, game) => ChestOverlay(game: game),

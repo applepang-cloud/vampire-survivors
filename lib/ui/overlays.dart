@@ -297,7 +297,7 @@ class _SelectOverlayState extends State<SelectOverlay> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _BigButton(label: '출격!', onTap: game.startGame),
+                _BigButton(label: '출격!', onTap: game.openStory),
                 const SizedBox(width: 12),
                 OutlinedButton(
                   onPressed: game.backToStart,
@@ -313,6 +313,143 @@ class _SelectOverlayState extends State<SelectOverlay> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 출격 전 VN 대화 — 캐릭터 대사 + 플레이어 2지선다.
+class StoryOverlay extends StatefulWidget {
+  const StoryOverlay({super.key, required this.game});
+  final ZombieGame game;
+
+  @override
+  State<StoryOverlay> createState() => _StoryOverlayState();
+}
+
+class _StoryOverlayState extends State<StoryOverlay> {
+  ZombieGame get game => widget.game;
+  late final GirlDef girl = game.selectedGirl;
+  int _beat = 0;
+  String? _reply; // 선택 후 캐릭터 반응 표시 중이면 non-null
+
+  @override
+  void initState() {
+    super.initState();
+    _speakCurrent();
+  }
+
+  void _speakCurrent() {
+    if (_beat >= girl.story.length) return;
+    final b = girl.story[_beat];
+    if (!b.isChoice) game.speakLine(b.line!);
+  }
+
+  void _next() {
+    setState(() {
+      _reply = null;
+      _beat++;
+      if (_beat >= girl.story.length) {
+        game.startGame();
+      } else {
+        _speakCurrent();
+      }
+    });
+  }
+
+  void _choose(StoryChoice c) {
+    setState(() {
+      _reply = c.reply;
+      game.speakLine(c.reply);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_beat >= girl.story.length) return const SizedBox();
+    final b = girl.story[_beat];
+    final showChoices = b.isChoice && _reply == null;
+    final text = _reply ?? (b.isChoice ? '(무슨 말을 할까...)' : b.line!);
+
+    return Container(
+      color: const Color(0xF20d1117),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // 큰 초상
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: Image.asset(girl.portrait,
+                width: 220,
+                height: 300,
+                fit: BoxFit.cover,
+                alignment: Alignment.topCenter),
+          ),
+          const SizedBox(height: 14),
+          // 대사 박스
+          Container(
+            width: 560,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1b2330),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF3a4a63), width: 2),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${girl.name} · ${girl.title}',
+                    style: const TextStyle(
+                        color: Color(0xFFFFD54F),
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Text(text,
+                    style:
+                        const TextStyle(color: Colors.white, fontSize: 17)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          // 선택지 2개 or 다음/출격
+          if (showChoices)
+            Column(
+              children: [
+                for (final c in b.choices!)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: SizedBox(
+                      width: 480,
+                      child: OutlinedButton(
+                        onPressed: () => _choose(c),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          backgroundColor: const Color(0xFF232f42),
+                          side:
+                              const BorderSide(color: Color(0xFFFFC400)),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                        ),
+                        child: Text('💬 ${c.text}',
+                            style: const TextStyle(fontSize: 15)),
+                      ),
+                    ),
+                  ),
+              ],
+            )
+          else
+            _BigButton(
+                label: _beat == girl.story.length - 1 && _reply == null
+                    ? '출격!'
+                    : '다음 ▶',
+                onTap: _next),
+          const SizedBox(height: 10),
+          TextButton(
+            onPressed: game.startGame,
+            child: const Text('건너뛰고 바로 출격 ≫',
+                style: TextStyle(color: Colors.white38, fontSize: 13)),
+          ),
+        ],
       ),
     );
   }
@@ -676,6 +813,13 @@ class _OfferCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isNew = offer.levelLabel == 'NEW!';
+    // 공격 스킬(무기) = 주황 계열 / 패시브(장신구) = 청록 계열로 구분
+    final borderColor = offer.isWeapon
+        ? (isNew ? const Color(0xFFFFB74D) : const Color(0xFFB25F2A))
+        : (isNew ? const Color(0xFF80CBC4) : const Color(0xFF2A7A72));
+    final bgColor = offer.isWeapon
+        ? const Color(0xFF2a1d18) // 붉은 어둠 (공격)
+        : const Color(0xFF16262b); // 청록 어둠 (패시브)
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Material(
@@ -687,13 +831,9 @@ class _OfferCard extends StatelessWidget {
             width: 400,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFF1b2330),
+              color: bgColor,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                  color: isNew
-                      ? const Color(0xFFFFD54F)
-                      : const Color(0xFF3a4a63),
-                  width: 2),
+              border: Border.all(color: borderColor, width: isNew ? 3 : 2),
             ),
             child: Row(
               children: [
@@ -727,9 +867,23 @@ class _OfferCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Text(offer.isWeapon ? '무기' : '장신구',
-                    style:
-                        const TextStyle(color: Colors.white30, fontSize: 11)),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: offer.isWeapon
+                        ? const Color(0x33FF8A50)
+                        : const Color(0x334DB6AC),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(offer.isWeapon ? '⚔ 공격' : '✦ 패시브',
+                      style: TextStyle(
+                          color: offer.isWeapon
+                              ? const Color(0xFFFFB74D)
+                              : const Color(0xFF80CBC4),
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold)),
+                ),
                 if (game.banishesLeft > 0) ...[
                   const SizedBox(width: 8),
                   InkWell(

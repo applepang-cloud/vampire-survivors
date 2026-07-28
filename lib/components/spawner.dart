@@ -28,6 +28,7 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
   bool ring1Done = false, ring2Done = false;
   bool stageBossSpawned = false;
   double _swarmTimer = 0;
+  bool _swarmAnnounced = false;
 
   double get spawnRadius {
     final s = game.size;
@@ -106,6 +107,7 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
     ring1Done = ring2Done = false;
     stageBossSpawned = false;
     _swarmTimer = 0;
+    _swarmAnnounced = false;
     _applyPhase(0);
     _spawn(MonsterType.grunt, 0.9); // 시작 즉시 한 마리
   }
@@ -272,7 +274,7 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
     if (!game.modeEndless) {
       if (!game.reaperWarned && total >= ZombieGame.kRunSeconds - 10) {
         game.reaperWarned = true;
-        game.showBanner('☠ 무언가 무시무시한 것이 다가온다...', 5);
+        game.girlEvent('reaper', '☠ 무언가 무시무시한 것이 다가온다...');
       }
       while (game.cleared &&
           total >= ZombieGame.kRunSeconds + reaperCount * 60) {
@@ -285,6 +287,10 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
 
   /// 떼 러시 — 체력 1짜리 60마리가 한 방향으로 화면을 관통 (경험치 사탕)
   void spawnSwarm() {
+    if (!_swarmAnnounced) {
+      _swarmAnnounced = true;
+      game.girlEvent('swarm');
+    }
     final rng = game.rng;
     final a = rng.nextDouble() * pi * 2;
     final dir = Vector2(cos(a), sin(a));
@@ -327,7 +333,7 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
         lifespan: 55,
       ));
     }
-    game.showBanner('⚠ 포위당했다! 틈을 찾아 빠져나가라!', 4);
+    game.girlEvent('ring', '⚠ 포위당했다! 틈을 찾아 빠져나가라!');
   }
 
   /// 25:00 스테이지 보스 — 처치 시 확정 상자 + 하이퍼 해금
@@ -344,7 +350,7 @@ class MobSpawner extends Component with HasGameReference<ZombieGame> {
       gemCount: 10,
       isStageBoss: true,
     ));
-    game.showBanner('👹 스테이지 보스가 나타났다!', 5);
+    game.girlEvent('boss', '👹 스테이지 보스가 나타났다!');
     game.playSfx('boss');
   }
 

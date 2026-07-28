@@ -17,6 +17,7 @@ void main() {
     for (final name in [
       'start',
       'select',
+    'story',
       'hud',
       'levelup',
       'chest',
