@@ -20,6 +20,7 @@ void main() {
       'hud',
       'levelup',
       'chest',
+    'pause',
       'clear',
       'gameover',
       'victory'

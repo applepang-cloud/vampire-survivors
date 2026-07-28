@@ -9,6 +9,9 @@ class GameAudio {
 
   static void sfx(String name) => impl.sfx(name);
 
+  /// 캐릭터 대사 음성 (웹: Speech Synthesis ko-KR, 그 외 무음)
+  static void speak(String text) => impl.speak(text);
+
   static void startBgm() => impl.startBgm();
   static void stopBgm() => impl.stopBgm();
 

@@ -17,6 +17,7 @@ void registerOverlays(ZombieGame game) {
     'hud',
     'levelup',
     'chest',
+    'pause',
     'clear',
     'gameover',
     'victory'
@@ -71,6 +72,25 @@ void main() {
       expect(game.player.frames.length, 2); // 캐릭터별 걷기 프레임
       expect(game.selectedGirl.levelupLines, isNotEmpty);
     }
+  });
+
+  testWithGame<ZombieGame>('monsters spawn naturally and reach the player',
+      ZombieGame.new, (game) async {
+    await boot(game);
+    for (var i = 0; i < 120; i++) {
+      game.update(0.1); // 12초 경과
+      // ignore: invalid_use_of_internal_member
+    }
+    await game.ready();
+    final monsters = game.world.children.whereType<Monster>().toList();
+    expect(monsters.length, greaterThanOrEqualTo(5),
+        reason: '워밍업 단계에서 몹이 자연 스폰되어야 함');
+    // 스폰 위치가 화면 시야 근처(가장자리 바로 밖)여야 금방 도착한다
+    final maxDist = monsters
+        .map((m) => m.position.distanceTo(game.player.position))
+        .reduce((a, b) => a > b ? a : b);
+    expect(maxDist, lessThan(700),
+        reason: '스폰 지점이 너무 멀면 적이 안 나오는 것처럼 보임');
   });
 
   testWithGame<ZombieGame>('30-min script phase table', ZombieGame.new,
@@ -195,6 +215,23 @@ void main() {
     // 클리어 후 사망해도 승리 화면 (VS 규칙)
     game.damagePlayer(99999);
     expect(game.phase, GamePhase.won);
+  });
+
+  testWithGame<ZombieGame>('pause toggles and quit returns to lobby',
+      ZombieGame.new, (game) async {
+    await boot(game);
+    game.togglePause();
+    expect(game.phase, GamePhase.paused);
+    game.togglePause();
+    expect(game.phase, GamePhase.playing);
+
+    game.togglePause();
+    game.quitToLobby();
+    expect(game.phase, GamePhase.menu);
+    await game.ready(); // 제거 큐 처리 대기
+    // 런 정리: 몬스터/플레이어 제거
+    expect(game.world.children.whereType<Monster>().isEmpty, isTrue);
+    expect(game.world.children.whereType<Player>().isEmpty, isTrue);
   });
 
   testWithGame<ZombieGame>('meta unlock persists through save/load',

@@ -325,7 +325,29 @@ class Hud extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Column(
+      child: Stack(
+        children: [
+          _hudBody(),
+          // ⏸ 일시정지 버튼 (우상단)
+          Align(
+            alignment: Alignment.topRight,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 26, right: 10),
+              child: IconButton(
+                onPressed: game.togglePause,
+                icon: const Icon(Icons.pause_circle_filled,
+                    color: Colors.white70, size: 34),
+                tooltip: '일시정지 (ESC)',
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _hudBody() {
+    return Column(
         children: [
           // EXP bar + level
           Row(
@@ -467,6 +489,52 @@ class Hud extends StatelessWidget {
             ),
           ),
         ],
+    );
+  }
+}
+
+/// ⏸ 일시정지 — 계속하기 / 로비로
+class PauseOverlay extends StatelessWidget {
+  const PauseOverlay({super.key, required this.game});
+  final ZombieGame game;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xCC0d1117),
+      alignment: Alignment.center,
+      child: Container(
+        width: 320,
+        padding: const EdgeInsets.all(26),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1b2330),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFF3a4a63), width: 2),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('⏸ 일시정지',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900)),
+            const SizedBox(height: 20),
+            _BigButton(label: '계속하기', onTap: game.togglePause),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: game.quitToLobby,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFF3a4a63)),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 34, vertical: 14),
+              ),
+              child: const Text('🏠 로비로 나가기',
+                  style: TextStyle(fontSize: 16)),
+            ),
+          ],
+        ),
       ),
     );
   }

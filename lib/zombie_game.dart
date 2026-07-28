@@ -19,7 +19,7 @@ import 'components/gem.dart';
 import 'components/effects.dart';
 import 'components/background.dart';
 
-enum GamePhase { menu, select, playing, levelup, chest, clear, won, lost }
+enum GamePhase { menu, select, playing, paused, levelup, chest, clear, won, lost }
 
 /// VS 표준 30분 런 — 무한 맵(카메라 추적) + 여캐릭터 5인 + 모드 3종.
 class ZombieGame extends FlameGame
@@ -116,8 +116,8 @@ class ZombieGame extends FlameGame
     overlays.add('start');
   }
 
-  void startGame() {
-    // 이전 런 정리 (배경 제외)
+  /// 런의 월드/로직 컴포넌트 정리 (배경 제외)
+  void _clearRun() {
     for (final c in world.children.toList()) {
       if (c is! GridBackground) c.removeFromParent();
     }
@@ -126,6 +126,10 @@ class ZombieGame extends FlameGame
         c.removeFromParent();
       }
     }
+  }
+
+  void startGame() {
+    _clearRun();
 
     elapsed = 0;
     _leveling = false;
@@ -171,9 +175,10 @@ class ZombieGame extends FlameGame
 
     GameAudio.init();
     GameAudio.startBgm();
-    showBanner(
-        '${selectedGirl.name}: ${selectedGirl.introLines[rng.nextInt(selectedGirl.introLines.length)]}',
-        4);
+    final intro =
+        selectedGirl.introLines[rng.nextInt(selectedGirl.introLines.length)];
+    showBanner('${selectedGirl.name}: $intro', 4);
+    GameAudio.speak(intro); // 출격 대사 음성
   }
 
   @override
@@ -195,10 +200,16 @@ class ZombieGame extends FlameGame
   }
 
   // ---------------------------------------------------------------- helpers
-  /// 플레이어 주변 스폰 링 위의 무작위 지점
+  /// 카메라 시야 사각형 바로 밖(+60px)의 무작위 지점 — 몹이 금방 화면에 들어온다.
+  /// (대각선 링 스폰은 큰 화면에서 도착까지 10초 이상 걸려 "적이 안 나옴"처럼 보였음)
   Vector2 ringSpawn() {
     final a = rng.nextDouble() * pi * 2;
-    return player.position + Vector2(cos(a), sin(a)) * spawnRingRadius;
+    final dx = cos(a), dy = sin(a);
+    final hw = size.x / 2 + 60, hh = size.y / 2 + 60;
+    final tx = dx.abs() < 1e-6 ? double.infinity : hw / dx.abs();
+    final ty = dy.abs() < 1e-6 ? double.infinity : hh / dy.abs();
+    final t = min(tx, ty);
+    return player.position + Vector2(dx, dy) * t;
   }
 
   Monster? nearestEnemy(Vector2 from) {
@@ -273,6 +284,7 @@ class ZombieGame extends FlameGame
     _leveling = true;
     phase = GamePhase.levelup;
     GameAudio.sfx('levelup');
+    GameAudio.speak(levelupLine); // 스킬 선택 대사 음성
     overlays.add('levelup');
     pauseEngine();
   }
@@ -540,9 +552,11 @@ class ZombieGame extends FlameGame
     if (cleared) {
       phase = GamePhase.won;
       overlays.add('victory');
+      GameAudio.speak(selectedGirl.victoryLine);
     } else {
       phase = GamePhase.lost;
       overlays.add('gameover');
+      GameAudio.speak(selectedGirl.defeatLine);
     }
     GameAudio.stopBgm();
   }
@@ -552,6 +566,7 @@ class ZombieGame extends FlameGame
     timeScale = 1.0;
     overlays.remove('hud');
     overlays.add('victory');
+    GameAudio.speak(selectedGirl.victoryLine);
     GameAudio.stopBgm();
   }
 
@@ -564,10 +579,42 @@ class ZombieGame extends FlameGame
     resumeEngine();
   }
 
+  // ---------------------------------------------------------------- pause
+  /// ⏸ 일시정지 토글 (플레이 ↔ 일시정지)
+  void togglePause() {
+    if (phase == GamePhase.playing) {
+      phase = GamePhase.paused;
+      overlays.add('pause');
+      GameAudio.stopBgm();
+      pauseEngine();
+    } else if (phase == GamePhase.paused) {
+      phase = GamePhase.playing;
+      overlays.remove('pause');
+      GameAudio.startBgm();
+      resumeEngine();
+    }
+  }
+
+  /// 일시정지 → 로비(시작 화면)로 나가기
+  void quitToLobby() {
+    overlays.remove('pause');
+    overlays.remove('hud');
+    timeScale = 1.0;
+    GameAudio.stopBgm();
+    _clearRun();
+    phase = GamePhase.menu;
+    overlays.add('start');
+    resumeEngine();
+  }
+
   @override
   KeyEventResult onKeyEvent(
       KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
     this.keysPressed = keysPressed;
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      togglePause();
+    }
     return KeyEventResult.handled;
   }
 }

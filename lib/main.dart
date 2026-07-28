@@ -26,6 +26,7 @@ class GameApp extends StatelessWidget {
             'hud': (context, game) => Hud(game: game),
             'levelup': (context, game) => LevelUpOverlay(game: game),
             'chest': (context, game) => ChestOverlay(game: game),
+            'pause': (context, game) => PauseOverlay(game: game),
             'clear': (context, game) => ClearOverlay(game: game),
             'gameover': (context, game) => GameOverOverlay(game: game),
             'victory': (context, game) => VictoryOverlay(game: game),

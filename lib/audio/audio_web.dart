@@ -45,6 +45,22 @@ void sfx(String name) {
   } catch (_) {}
 }
 
+/// 캐릭터 대사 음성 — Web Speech API (ko-KR, 살짝 높은 피치)
+void speak(String text) {
+  if (_muted) return;
+  try {
+    // 이모지/특수기호는 빼고 읽는다
+    final clean = text.replaceAll(RegExp(r'[♪♡★☆…~—]'), ' ');
+    final u = web.SpeechSynthesisUtterance(clean);
+    u.lang = 'ko-KR';
+    u.pitch = 1.25;
+    u.rate = 1.05;
+    u.volume = 0.9;
+    web.window.speechSynthesis.cancel(); // 겹치면 끊고 새 대사
+    web.window.speechSynthesis.speak(u);
+  } catch (_) {}
+}
+
 void startBgm() {
   if (_ctx == null) return;
   stopBgm();
